@@ -6,6 +6,8 @@ A Jet Lag–style hide-and-seek game service for up to 16 players in 4 teams: a 
 
 > Unofficial fan project. Not affiliated with or endorsed by Jet Lag: The Game or its creators; card text is paraphrased.
 
+Project page: https://ahmad-kad.github.io/hideandseek/
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/screen-ask.png" alt="Ask panel with the question menu beside the carved map"><br><sub><b>Ask.</b> The question menu beside the live map; the outline is everywhere the hider can still be.</sub></td>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hide X Hunt</title>
+    <meta name="description" content="A transit hide-and-seek game for your city. Ask questions, carve the map, play cards, find the hider." />
+    <link rel="icon" href="images/logo.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --ink: #1e2a3a;
+        --ink-2: #3d4f66;
+        --paper: #eef3f8;
+        --white: #fbfdff;
+        --red: #b23a48;
+        --line: #c3d1df;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--paper);
+        font: 17px/1.5 "Avenir Next", "Segoe UI", sans-serif;
+      }
+      header, main, footer { width: min(1080px, calc(100% - 32px)); margin: 0 auto; }
+      header { padding: 28px 0 8px; }
+      .banner { display: block; width: 100%; border-radius: 16px; }
+      h1, h2 { font-family: Outfit, "Avenir Next", sans-serif; letter-spacing: -0.03em; line-height: 1.05; }
+      h1 { font-size: clamp(40px, 7vw, 68px); margin: 28px 0 8px; }
+      h2 { font-size: 28px; margin: 0 0 12px; }
+      .lede { max-width: 42rem; font-size: 20px; color: var(--ink-2); }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 8px; }
+      a.btn {
+        display: inline-block;
+        padding: 10px 16px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        color: var(--ink);
+        text-decoration: none;
+        font-weight: 700;
+        background: var(--white);
+      }
+      a.btn.primary { background: var(--ink); color: white; }
+      section { margin: 42px 0; }
+      video, .shot img { width: 100%; border: 2px solid var(--ink); border-radius: 12px; background: #111; }
+      .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+      .shot { margin: 0; }
+      .shot figcaption { margin-top: 6px; color: var(--ink-2); font-size: 14px; }
+      ol { padding-left: 1.2rem; }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
+      pre {
+        overflow: auto;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: var(--ink);
+        color: #f4f7fb;
+      }
+      .note { color: var(--ink-2); }
+      footer { padding: 12px 0 40px; color: var(--ink-2); border-top: 1px solid var(--line); }
+      @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img class="banner" src="images/banner.png" alt="Hide X Hunt" />
+      <h1>Hide X Hunt</h1>
+      <p class="lede">A transit hide-and-seek game for your city. One team hides. The others ask questions, carve the map, and race to the hiding zone.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/ahmad-kad/hideandseek">Source on GitHub</a>
+        <a class="btn" href="#play">Run it locally</a>
+        <a class="btn" href="#clip">Watch a simulated round</a>
+      </div>
+    </header>
+
+    <main>
+      <section id="clip">
+        <h2>A simulated round</h2>
+        <p class="note">Four bot teams on the San José map, clock at 30×. The possible area starts as the whole map and shrinks as the seekers ask.</p>
+        <video controls playsinline preload="metadata" poster="images/sim-poster.jpg">
+          <source src="media/sim.mp4" type="video/mp4" />
+        </video>
+      </section>
+
+      <section>
+        <h2>How a hunt works</h2>
+        <div class="grid">
+          <figure class="shot">
+            <img src="images/screen-ask.png" alt="Ask panel beside the carved map" />
+            <figcaption>Ask. The outline is everywhere the hider can still be.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="images/screen-answer.png" alt="Hider answer panel" />
+            <figcaption>Answer. The hider confirms what the frozen map says.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="images/screen-cards.png" alt="Draw three cards and keep one" />
+            <figcaption>Cards. Answering pays a draw: time bonuses, powerups, curses.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="images/screen-board.png" alt="Corkboard with sticky notes" />
+            <figcaption>Board. Every answer stays on the case file.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="play">
+        <h2>Run it locally</h2>
+        <p>The game is a Python server and a web app. One computer hosts; phones and laptops join with a lobby code.</p>
+        <pre><code>git clone https://github.com/ahmad-kad/hideandseek.git
+cd hideandseek
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m hideseek</code></pre>
+        <ol>
+          <li>Open <code>http://localhost:8000</code>, enter a name, and open a lobby.</li>
+          <li>Tick Sandbox to add bots and speed up the clock.</li>
+          <li>San José, the Caltrain corridor, and Testville are included.</li>
+        </ol>
+      </section>
+    </main>
+
+    <footer>
+      <p>Unofficial fan project. Not affiliated with or endorsed by Jet Lag: The Game. Card text is paraphrased.</p>
+    </footer>
+  </body>
+</html>
