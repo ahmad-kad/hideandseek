@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 import hideseek.server as srv
-from hideseek import access
+from hideseek import access, map_api
 from hideseek.engine import GameError
 
 from .test_engine import new_game
@@ -87,7 +87,7 @@ def test_only_the_host_computer_changes_maps(monkeypatch, host, headers, port, a
 def test_every_map_change_is_host_only(client, monkeypatch):
     """Walks the routes, so a new editing endpoint can't be added without the check."""
     monkeypatch.setattr(access, "LOOPBACK", set())
-    edits = [(m, r.path) for r in srv.app.routes if r.path.startswith("/api/maps")
+    edits = [(m, r.path) for r in map_api.router.routes
              for m in r.methods if m not in ("GET", "HEAD")]
     assert len(edits) == 5
     for method, path in edits:
