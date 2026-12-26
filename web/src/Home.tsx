@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react";
+import { api, loadSessions, saveSession } from "./api";
+import { useToast } from "./common";
+import { AppMark } from "./icons";
+import { DeckBack, GameCard } from "./Cards";
+import { DropLetters, Rays, Tilt, reducedMotion, sparkAt } from "./fx";
+
+const SPLASH_KEY = "hs-splash-seen";
+const SPLASH_MS = 2200;
+const FAN_CARDS = [
+  { uid: "f-curse", type: "curse", name: "Curse of the Cold Front", text: "Seekers may not ask another question until they are standing in the shade.", cost_label: "Discard a card" },
+  { uid: "f-veto", type: "powerup", def: "veto", name: "Veto" },
+  { uid: "f-time", type: "time_bonus", tier: 3, minutes: 10 },
+  { uid: "f-draw", type: "powerup", def: "discard1draw2", name: "Discard 1, Draw 2", discard: 1, draw: 2 },
+  { uid: "f-back", back: true },
+];
+
+/** Once per visit: the mark and the title land under the lights, then the page takes over. */
+function SplashIntro({ onDone }: { onDone: () => void }) {
+  useEffect(() => { const t = window.setTimeout(onDone, SPLASH_MS); return () => clearTimeout(t); }, []);
+  return (
+    <div className="splash" onClick={onDone} role="presentation">
+      <Rays />
+      <div className="splash-mark"><AppMark size={120} /></div>
+      <div className="splash-title"><DropLetters text="HIDE" /><span className="hxh-x splash-x">×</span><DropLetters text="HUNT" step={0.06} /></div>
+      <div className="splash-kicker">fan companion</div>
+    </div>
+  );
+}
+
+/** A fanned hand of sample cards: hover spreads it, tap pulls a card to the front. */
+function CardFan() {
+  const [order, setOrder] = useState(FAN_CARDS.map((c) => c.uid));
+  const n = order.length;
+  const pull = (uid: string, el: Element | null) => {
+    setOrder((o) => [...o.filter((u) => u !== uid), uid]);
+    sparkAt(el);
+  };
+  return (
+    <div className="fan" aria-label="Sample cards">
+      {order.map((uid, i) => {
+        const c: any = FAN_CARDS.find((x) => x.uid === uid);
+        return (
+          <div key={uid} className="fan-slot" style={{ ["--i" as any]: i - (n - 1) / 2, zIndex: i }}
+               onClick={(e) => pull(uid, e.currentTarget)}>
+            <Tilt className="fan-card">{c.back ? <DeckBack /> : <GameCard card={c} />}</Tilt>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function Home({ missing }: { missing?: boolean }) {
+  const [name, setName] = useState(() => { try { return localStorage.getItem("hs-name") || ""; } catch { return ""; } });
+  const [lobbyName, setLobbyName] = useState("Saturday hunt");
+  const [sandbox, setSandbox] = useState(true);
+  const [code, setCode] = useState("");
+  const [lobbies, setLobbies] = useState<any[]>([]);
+  const toast = useToast();
+  const mine = loadSessions();
+  const [splash, setSplash] = useState(() => {
+    if (reducedMotion()) return false;
+    try { return !sessionStorage.getItem(SPLASH_KEY); } catch { return false; }
+  });
+  const endSplash = () => { setSplash(false); try { sessionStorage.setItem(SPLASH_KEY, "1"); } catch { /* private mode */ } };
+
+  useEffect(() => {
+    const load = () => api("/api/lobbies").then(setLobbies).catch(() => {});
+    load(); const t = setInterval(load, 4000); return () => clearInterval(t);
+  }, []);
+
+  const remember = (n: string) => { try { localStorage.setItem("hs-name", n); } catch { /* ignore */ } };
+  const go = (r: any) => { saveSession({ lobby: r.lobby, code: r.code, token: r.token, player: r.player, name }); location.hash = `#/l/${r.lobby}`; };
+
+  async function create() {
+    if (!name.trim()) return toast.error("Enter your name first");
+    remember(name);
+    try { go(await api("/api/lobbies", { name: lobbyName, host_name: name, sandbox })); } catch (e) { toast.error(e); }
+  }
+  async function join(c: string) {
+    if (!name.trim()) return toast.error("Enter your name first");
+    remember(name);
+    const existing = Object.values(mine).find((s) => s.code === c.toUpperCase() || s.lobby === c);
+    if (existing) { location.hash = `#/l/${existing.lobby}`; return; }
+    try { go(await api(`/api/lobbies/${c}/join`, { name })); } catch (e) { toast.error(e); }
+  }
+
+  return (
+    <div className="home">
+      <div className="hero">
+        <div className="stack">
+          <div className="row" style={{ gap: 12 }}><AppMark size={52} /><span className="fan-note">Unofficial fan companion · not affiliated with Jet Lag: The Game</span></div>
+          <div className="wordmark" aria-label="Hide X Hunt"><DropLetters text="hide" /><span className="hxh-x wordmark-x" aria-hidden="true">×</span><DropLetters text="hunt" /></div>
+          <div className="subline"><span>California</span><span>up to 4 teams</span></div>
+          <p>One team hides, everyone else closes in question by question. Set the play bounds, the deck, and the cards in the lobby before you leave.</p>
+        </div>
+        <div className="hero-side">
+        <CardFan />
+        <div className="cartouche stack">
+          <label className="field">Your name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" maxLength={24} /></label>
+          {missing && <p className="small muted">You don't have a seat in that lobby on this device. Join it with its code.</p>}
+          <div className="stripes" />
+        </div>
+        </div>
+      </div>
+
+      <div className="grid2">
+        <div className="panel stack">
+          <span className="eyebrow">Charter a new game</span>
+          <label className="field">Lobby name<input value={lobbyName} onChange={(e) => setLobbyName(e.target.value)} maxLength={40} /></label>
+          <label className="row small"><input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} style={{ width: "auto" }} />
+            Sandbox (playtesting: bots, fast clock, switch seats)</label>
+          <div><button className="primary fx-shimmer" onClick={(e) => { sparkAt(e.currentTarget); create(); }}>Open a lobby</button></div>
+        </div>
+        <div className="panel stack">
+          <span className="eyebrow">Board with a code</span>
+          <label className="field">Lobby code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC123" className="mono" maxLength={8} /></label>
+          <div><button onClick={() => join(code)}>Join</button></div>
+        </div>
+      </div>
+
+      <div className="board">
+        <div className="board-head"><span>Departures</span><span>{lobbies.length} lobbies</span></div>
+        {lobbies.length === 0 && <div className="board-row"><span /><span className="muted">No departures scheduled</span><span /><span /></div>}
+        {lobbies.map((l, i) => (
+          <div className="board-row fx-pop" key={l.id} style={{ animationDelay: `${Math.min(i, 8) * 0.05}s` }}>
+            <span className="flap" style={{ minWidth: 0 }}>{l.sandbox ? "Test" : "Live"}</span>
+            <span>{l.name}<div className="who">{l.code} · {l.map} · {l.preset.replace("_", " ")}</div></span>
+            <span className="who">{l.players} players{l.bots ? ` + ${l.bots} bots` : ""}</span>
+            <span className="row">
+              <span className={`flap ${l.phase === "lobby" ? "go" : l.phase === "playing" ? "wait" : "off"}`}>
+                {l.phase === "lobby" ? "Boarding" : l.phase === "playing" ? "Departed" : "Arrived"}</span>
+              <button className="chip" onClick={() => join(l.id)}>{mine[l.id] ? "Return" : "Board"}</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      {toast.node}
+      {splash && <SplashIntro onDone={endSplash} />}
+    </div>
+  );
+}

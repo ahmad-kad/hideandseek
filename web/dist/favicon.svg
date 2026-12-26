@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48">
+  <title>Hide X Hunt</title>
+  <defs><clipPath id="box"><rect x=".5" y=".5" width="47" height="47" rx="10"/></clipPath></defs>
+  <rect x=".5" y=".5" width="47" height="47" rx="10" fill="#eef3f8"/>
+  <g clip-path="url(#box)" fill="none" stroke-width="4.6" stroke-linecap="butt">
+    <path d="M-2 29C10 21 17 25 25 21S39 11 50 5" stroke="#8fcbe8"/>
+    <path d="M-2 34.5C10 26.5 17 30.5 25 26.5S39 16.5 50 10.5" stroke="#4a9cc4"/>
+    <path d="M-2 40C10 32 17 36 25 32S39 22 50 16" stroke="#1f6f8f"/>
+  </g>
+  <rect x="1.75" y="1.75" width="44.5" height="44.5" rx="8.75" fill="none" stroke="#1e2a3a" stroke-width="2.5"/>
+  <path d="M24 40.5s-11-10.6-11-19.5a11 11 0 0 1 22 0c0 8.9-11 19.5-11 19.5z" fill="#1e2a3a" stroke="#eef3f8" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="24" cy="21" r="4.4" fill="#8fcbe8"/>
+</svg>

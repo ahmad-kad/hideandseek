@@ -1,0 +1,70 @@
+import { LineBadge } from "../common";
+import { teamOf } from "../util";
+
+export const CATS = ["matching", "measuring", "thermometer", "radar", "tentacles", "weather", "photo"];
+export const DRAW_COLORS = ["#b02e4a", "#1f6f8f", "#2f6448", "#c48a1e", "#1e2a3a", "#6a4f86"];
+export const KIND_LABEL: Record<string, string> = {
+  question: "Question", answer: "Answer", phase: "Phase", overdue: "Due", curse: "Curse",
+  round_end: "Round", game_end: "Game", info: "Note",
+};
+
+export const HEADS: [string, number][] = [["N", 0], ["NE", 45], ["E", 90], ["SE", 135], ["S", 180], ["SW", 225], ["W", 270], ["NW", 315]];
+export const COMPASS16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+export const ADVISOR_ROWS = 5;
+export const NARROW_PX = 760;         // the phone layout's breakpoint (see styles.css)
+export const RERANK_MOVE_M = 75;      // GPS jitter and short walks barely change which questions are good
+export const RANK_DELAY_MS = 600;     // wait for the position to settle before scoring every question
+export const HOVER_DELAY_MS = 220;    // a pointer passing over tiles shouldn't fire a preview per tile
+export const compassName = (deg: number) => COMPASS16[Math.round(deg / 22.5) % 16];
+export const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** 1 bit is an even split; under 0.5 one answer is nearly certain and teaches little. */
+export const splitClass = (bits: number) => bits >= 0.9 ? "even" : bits >= 0.5 ? "lean" : "lopsided";
+/** Share of the map an answer rules out, on average: 1 - sum of squared answer shares (an even yes/no is 50%). */
+export const rulesOut = (outcomes: { share: number }[]) => 1 - outcomes.reduce((s, o) => s + o.share * o.share, 0);
+export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Corners of the box holding `geom` and `pts`: a focus target that shows a whole preview split. */
+export function boxAround(geom: any, pts: (number[] | null | undefined)[]) {
+  const all: number[][] = pts.filter(Boolean) as number[][];
+  const walk = (c: any) => { if (!c) return; if (typeof c[0] === "number") all.push(c); else if (Array.isArray(c)) c.forEach(walk); };
+  walk(geom?.coordinates);
+  if (!all.length) return null;
+  const xs = all.map((c) => c[0]), ys = all.map((c) => c[1]);
+  return { type: "MultiPoint", coordinates: [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]] };
+}
+
+export function guideOf(q: any) {
+  const g = { keys: [] as string[], coast: false, rivers: false, water: false, poi: null as string | null, line: null as string | null };
+  if (!q) return g;
+  if ((q.kind === "admin" || q.kind === "admin_border") && q.layer) g.keys = [q.layer];
+  else if (q.kind === "infra_line" && q.layer) g.line = q.layer;
+  else if (q.kind === "coastline") g.coast = true;
+  else if (q.kind === "river") g.rivers = true;
+  else if (q.kind === "water") g.water = true;
+  else if (q.kind === "poi" && q.layer) g.poi = q.layer;
+  return g;
+}
+
+export function rangeMetres(text: string, units: string): number | null {
+  const n = parseFloat(text);
+  if (!isFinite(n) || n <= 0) return null;
+  if (/km/i.test(text)) return n * 1000;
+  if (/mi/i.test(text)) return n * 1609.344;
+  if (/\bm\b/i.test(text)) return n;
+  return units === "us" ? n * 1609.344 : n * 1000;
+}
+
+export function PastList({ view, asks, onPast, pastId, label }: any) {
+  return (
+    <details className="history" open={asks.length < 6}>
+      <summary className="eyebrow">{label} ({asks.length})</summary>
+      <div className="small muted">Tap a question to show both sides at once. Clear stayed possible. Red was ruled out.</div>
+      {asks.map((a: any) => (
+        <button key={a.id} type="button" className={`hist-row ${pastId === a.id ? "on" : ""}`} onClick={() => onPast(a)}>
+          <LineBadge team={teamOf(view, a.team)} size={14} /><span className="grow">{a.prompt}{a.audit && <div className="audit">Differs from the frozen map; logged.</div>}</span>
+          <b>{a.status === "vetoed" ? "VETO" : a.status === "randomized" ? "Rand." : a.answer?.label}</b>
+        </button>
+      ))}
+    </details>
+  );
+}
