@@ -17,8 +17,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import geo, map_api
-from .access import Guard, rate_limit
+from . import geo, hosting, map_api
+from .access import Guard, is_host, rate_limit
 from .config import DB_PATH, WEB_DIST
 from .engine import GameError
 from .game_configs import CONFIGS
@@ -111,6 +111,12 @@ class JoinBody(BaseModel):
 def api_configs():
     """Ready-made games the home page can open in one tap."""
     return [{"id": k, "name": c["name"], "description": c["description"]} for k, c in CONFIGS.items()]
+
+
+@app.get("/api/invite-links")
+def api_invite_links(request: Request):
+    """Addresses to put in an invite, best first. Only the host computer is told its private ones."""
+    return hosting.invite_links(is_host(request))
 
 
 @app.get("/api/lobbies")

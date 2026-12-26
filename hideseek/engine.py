@@ -347,12 +347,12 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         if team is not None and team not in self.active_teams():
             raise GameError("No such team")
         p = self.players[pid]
+        if team and team != p.team and len(self.teams[team]["players"]) >= 6:
+            raise GameError("Team is full (6 max)")
         if p.team:
             self.teams[p.team]["players"].remove(pid)
         p.team = team
         if team:
-            if len(self.teams[team]["players"]) >= 6:
-                raise GameError("Team is full (6 max)")
             self.teams[team]["players"].append(pid)
         self.ready.discard(pid)
 

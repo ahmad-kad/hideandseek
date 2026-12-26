@@ -6,6 +6,8 @@ const CardMaker = lazy(() => import("./CardMaker"));
 import { Icon } from "./icons";
 import { Tilt, sparkAt } from "./fx";
 import { isHost as seatIsHost } from "./util";
+import { nextStep } from "./invite";
+import { Invite } from "./lobby/Invite";
 import { DeckPage } from "./lobby/DeckPage";
 import { MapPage } from "./lobby/MapPage";
 import { Group, Seg } from "./lobby/ui";
@@ -31,10 +33,16 @@ export default function Lobby({ game }: { game: any }) {
   const isHost = seatIsHost(view);
   const s = view.settings;
   const myTeam = view.teams.find((t: any) => t.id === me?.team);
-  const ready = view.teams.some((t: any) => t.players.some((p: any) => p.id === me?.id && p.ready));
+  const ready = !!myTeam?.approved && myTeam.players.some((p: any) => p.id === me?.id && p.ready);
   const run = (cmd: any, okText?: string) => send(cmd).then(() => okText && toast.ok(okText)).catch(toast.error);
   const set = (patch: any) => run({ type: "update_settings", settings: patch });
-  const approvals = view.teams.filter((t: any) => t.approved).length;
+  /** The hash makes the server refuse if the rules changed since this screen was drawn. */
+  const setReady = async (on: boolean) => {
+    try {
+      if (on && !myTeam.approved) await send({ type: "approve", hash: view.settings_hash });
+      await send({ type: "ready", value: on });
+    } catch (e) { toast.error(e); }
+  };
   const allGo = view.teams.every((t: any) => t.players.length > 0 && t.approved && t.players.every((p: any) => p.ready));
 
   return (
@@ -52,9 +60,9 @@ export default function Lobby({ game }: { game: any }) {
         </nav>
         <span className="grow" />
         <div className="stack lobby-actions" style={{ gap: 8 }}>
-          <div className="small">{approvals}/{view.teams.length} teams approved</div>
-          {myTeam && <button onClick={(e) => { sparkAt(e.currentTarget, "#4a9cc4"); run({ type: "approve", hash: view.settings_hash }, "Approved"); }} disabled={myTeam.approved}>{myTeam.approved ? "Approved ✓" : "Approve setup"}</button>}
-          {myTeam && <button className={ready ? "" : "primary"} onClick={(e) => { if (!ready) sparkAt(e.currentTarget, "#3f9a6a"); run({ type: "ready", value: !ready }); }}>{ready ? "Not ready" : "I'm ready"}</button>}
+          <div className="next-step" role="status">{nextStep(view, isHost)}</div>
+          {myTeam && <button className={ready ? "" : "primary"} title="Being ready also approves these rules and this map for your team"
+                             onClick={(e) => { if (!ready) sparkAt(e.currentTarget, "#3f9a6a"); setReady(!ready); }}>{ready ? "Not ready" : "I'm ready"}</button>}
           {isHost && <button className={`primary depart ${allGo ? "fx-shimmer all-go" : ""}`} onClick={() => { if (view.sandbox || confirm("Start the game for everyone? Settings lock once you depart.")) run({ type: "start", force: view.sandbox }); }}>Depart →</button>}
           <button className="ghost" onClick={() => { location.hash = ""; }}>Leave lobby</button>
         </div>
@@ -92,6 +100,7 @@ export default function Lobby({ game }: { game: any }) {
               {isHost && view.sandbox && <button onClick={() => run({ type: "add_bots", per_team: 1 }, "Empty lines filled with bots")}>Fill empty lines with bots</button>}
               {isHost && <div className="btn-grid">{[2, 3, 4].map((n) => <button key={n} className={`chip ${s.teams === n ? "on" : ""}`} onClick={() => set({ teams: n })}>{n} teams</button>)}</div>}
             </div>
+            <Invite code={view.code} lobbyName={view.name} toast={toast} />
           </div>
         )}
 

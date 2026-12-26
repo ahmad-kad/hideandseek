@@ -33,19 +33,22 @@ One sandbox round on the San José map: four bot teams, car travel, clock at 30�
 
 ## Quick start
 
-You need Python 3.11+. Node is only needed to change the web app; a built copy is included.
+You need Python 3.11+ (Node only to change the web app; a built copy is included). Download or clone this repo, then:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python -m hideseek                 # serves http://localhost:8000
+python3 start.py                   # Windows: py start.py
+python3 start.py --share           # also make an https link friends anywhere can use
 ```
 
-Open http://localhost:8000, enter your name, and pick a ready-made game under **Start from**. Tick **Sandbox** to try it alone with bots, then **Open a lobby**.
+The first run sets everything up; after that it starts straight away and opens the game in your browser. Your lobbies are saved, so you can stop with Ctrl+C and carry on later.
+
+- **With friends**: enter your name, press **Open a lobby**, and send the invite link or let them scan the QR code. They type a name and they're in.
+- **Alone**: choose **Practice with bots** first.
+
+**Start from** offers ready-made games. To try practice mode:
 
 1. **Teams**: board a line, press **Fill empty lines with bots**, then **Depart**. Bots drive any team made up only of bots.
-2. **Sandbox** menu (top right): set the clock to 60×, **Skip hiding**, **Play as** any player, or turn on God view.
+2. **Practice** games have a **Sandbox** menu (top right): set the clock to 60×, **Skip hiding**, **Play as** any player, or turn on God view.
 3. The left rail (a bottom bar on phones) holds **Ask** / **Answer**, **Cards**, **Team/Hide**, **Draw**, **Curses**, **Journal** and **Results**.
 
 ### Ready-made games
@@ -62,15 +65,18 @@ The container runs as an unprivileged user on a read-only filesystem; only the d
 
 ## Playing with friends
 
-Keep the host computer on and share the lobby code yourself; the board never shows it.
+Keep the host computer on. The lobby's **Invite friends** panel shows the link and QR code for each way in:
 
-| Where they are | Address to share |
+| Where they are | What you need |
 | --- | --- |
-| Same Wi-Fi | `http://<your-computer's-IP>:8000` |
-| Your Tailscale network | Run `python -m tools.host_game`: it starts the server if needed and prints the phone address |
-| Anywhere | Run `cloudflared tunnel --url http://localhost:8000` and share the `https://` link. A quick tunnel allows 200 requests in flight, enough for 16 players |
+| Same Wi-Fi | Nothing extra |
+| Anywhere | `python3 start.py --share`, which uses [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (free, no account). The link changes each time you restart, and allows 200 requests in flight, enough for 16 players |
+| Your Tailscale network | Tailscale running on both devices |
+| Your own domain or proxy | Set `HIDESEEK_PUBLIC_URL` to its address |
 
-- **Live GPS and lock-screen alerts need HTTPS**, so use the tunnel (or `tailscale serve`, if your network allows it). Over plain HTTP, players drop pins on the map. Keep the app open on one phone per team: phones throttle location when the screen locks.
+If friends on the same Wi-Fi can't connect, allow Python through this computer's firewall. If port 8000 is taken, set `PORT` to another number.
+
+- **Live GPS and lock-screen alerts need HTTPS**, so use `--share` (or `tailscale serve`, if your network allows it). Over plain HTTP, players drop pins on the map. Keep the app open on one phone per team: phones throttle location when the screen locks.
 - **Lock-screen alerts** (Game menu) work on iPhone and iPad (iOS 16.4+) only after **Share, Add to Home Screen**. The server never pushes to a player whose app is in front.
 - **Desktop window**: `cd desktop && npm install && npm start`. Its **Phone** menu copies the phone address.
 - Do not port-forward port 8000 or turn on Tailscale Funnel unless you mean to publish the game.
@@ -90,6 +96,7 @@ All optional environment variables, read in `hideseek/config.py`:
 | Variable | What it does |
 | --- | --- |
 | `HOST`, `PORT` | Listen address (default `0.0.0.0:8000`) |
+| `HIDESEEK_PUBLIC_URL` | The address to put in invites, when you host behind your own domain |
 | `HIDESEEK_DB` | Database file (default `hideseek.db`) |
 | `HIDESEEK_ADMIN` | A secret that lets another computer edit maps, sent as `X-Hideseek-Admin` |
 | `HIDESEEK_ADMIN_PORT` | A second, host-only port (Docker sets it) |
@@ -170,7 +177,10 @@ Everything is frozen into `hideseek/maps/silicon_valley.json.xz` (+ `.gtfs.sqlit
 
 ## Commands
 
+For development, install everything first: `pip install -r requirements.txt`.
+
 ```bash
+python -m hideseek --help                                                # the server without the setup step
 pytest                                                                   # engine, carving, replay, real maps, server
 ruff check hideseek tools tests                                          # lint (`pre-commit install` runs it on commit)
 python -m tools.playtest --help                                          # recorded bot games and balance runs
@@ -193,6 +203,8 @@ CI runs the lint, tests and web build on every pull request, checks that `web/di
 ```
 hideseek/config.py        every environment setting
 hideseek/access.py        who may call what: host check, rate limits, upload caps
+start.py                  one-command setup and start
+hideseek/hosting.py       invite addresses and the share tunnel
 hideseek/server.py        lobby routes, WebSocket, web app
 hideseek/map_api.py       map, timetable and card-layer routes
 hideseek/hub.py           lobbies in memory: clock, replay at start, game loop, per-player pushes

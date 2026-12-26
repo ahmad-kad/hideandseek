@@ -4,10 +4,13 @@ Guests use port 8000. Map edits use http://127.0.0.1:8001 on this computer only.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from hideseek.hosting import lan_ip
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / ".docker-data"
@@ -29,7 +32,10 @@ def main() -> None:
     if shutil.which("docker") is None:
         raise SystemExit("Docker is not installed. Install Docker Desktop or Colima, then run this again.")
     seed()
-    subprocess.run(["docker", "compose", "up", "--build", "-d"], cwd=ROOT, check=True)
+    # The container can't see this computer's address, so tell it what to put in invites.
+    ip = lan_ip()
+    env = {"HIDESEEK_PUBLIC_URL": f"http://{ip}:8000" if ip else "", **os.environ}
+    subprocess.run(["docker", "compose", "up", "--build", "-d"], cwd=ROOT, check=True, env=env)
     print("Game:  http://127.0.0.1:8000")
     print("Host:  http://127.0.0.1:8001   (map edits, this computer only)")
 

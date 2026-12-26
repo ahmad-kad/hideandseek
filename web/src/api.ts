@@ -3,9 +3,15 @@ import { store, stored } from "./util";
 
 export type Session = { lobby: string; code: string; token: string; player: string; name?: string };
 const KEY = "hs-sessions";
+const SEAT_REFUSED = 4403;       // the server no longer knows this lobby or seat
 
 export const loadSessions = () => stored<Record<string, Session>>(KEY, {});
 export const saveSession = (s: Session) => store(KEY, { ...loadSessions(), [s.lobby]: s });
+
+export function forgetSession(lobby: string) {
+  const { [lobby]: _gone, ...rest } = loadSessions();
+  store(KEY, rest);
+}
 
 export async function api(path: string, body?: unknown, method?: string) {
   const verb = method || (body === undefined ? "GET" : "POST");
@@ -57,9 +63,11 @@ export function useGame(session: Session | null) {
   const ws = useRef<WebSocket | null>(null);
   const pending = useRef(new Map<number, Pending>());
   const seq = useRef(0);
+  const [refused, setRefused] = useState(false);
   const seat = useRef<{ pid?: string; god?: boolean }>({});
 
   useEffect(() => {
+    setRefused(false);
     if (!session) return;
     let stop = false;
     let retry = 0;
@@ -89,9 +97,10 @@ export function useGame(session: Session | null) {
           if (p) { pending.current.delete(msg.id); msg.type === "ok" ? p.resolve(true) : p.reject(new Error(msg.message)); }
         }
       };
-      sock.onclose = () => {
+      sock.onclose = (ev) => {
         setConnected(false);
         failPending();
+        if (ev.code === SEAT_REFUSED) { stop = true; setRefused(true); }
         if (!stop) timer = window.setTimeout(connect, Math.min(8000, 500 * 2 ** retry++));
       };
     };
@@ -144,7 +153,7 @@ export function useGame(session: Session | null) {
     ws.current?.send(JSON.stringify({ type: "view_as", pid, god }));
   }, []);
 
-  return { view, recvAt, connected, send, viewAs };
+  return { view, recvAt, connected, refused, send, viewAs };
 }
 
 /** Game clock estimate between server pushes. */

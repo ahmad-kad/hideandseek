@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, loadSessions, saveSession } from "./api";
 import { firstTime, stored, storedText, storeText } from "./util";
+import { codeFrom } from "./invite";
+import { Seg } from "./lobby/ui";
 import { useToast } from "./common";
 import { AppMark } from "./icons";
 import { DeckBack, GameCard } from "./Cards";
@@ -52,10 +54,10 @@ function CardFan() {
   );
 }
 
-export default function Home({ missing }: { missing?: boolean }) {
+export default function Home({ missing, invite }: { missing?: boolean; invite?: string }) {
   const [name, setName] = useState(() => storedText("hs-name"));
   const [lobbyName, setLobbyName] = useState("Saturday hunt");
-  const [sandbox, setSandbox] = useState(true);
+  const [sandbox, setSandbox] = useState(false);
   const [code, setCode] = useState("");
   const [configs, setConfigs] = useState<{ id: string; name: string; description: string }[]>([]);
   const [config, setConfig] = useState("");
@@ -86,6 +88,25 @@ export default function Home({ missing }: { missing?: boolean }) {
     try { go(await api(`/api/lobbies/${c}/join`, { name })); } catch (e) { toast.error(e); }
   }
 
+  const nameField = (
+    <label className="field">Your name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" maxLength={24} autoFocus={!!invite} autoComplete="given-name" /></label>
+  );
+  const onSubmit = (act: () => void) => (e: React.FormEvent) => { e.preventDefault(); act(); };
+
+  if (invite) return (
+    <div className="home invited">
+      <form className="cartouche stack" onSubmit={onSubmit(() => join(invite))}>
+        <AppMark size={72} />
+        <h1>You're invited to a game of Hide X Hunt</h1>
+        <span className="codebox small-code">{invite}</span>
+        {nameField}
+        <button className="primary">Join the game</button>
+        <a className="small" href="#">Go to the home page instead</a>
+      </form>
+      {toast.node}
+    </div>
+  );
+
   return (
     <div className="home">
       <div className="hero">
@@ -98,16 +119,18 @@ export default function Home({ missing }: { missing?: boolean }) {
         <div className="hero-side">
         <CardFan />
         <div className="cartouche stack">
-          <label className="field">Your name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" maxLength={24} /></label>
-          {missing && <p className="small muted">You don't have a seat in that lobby on this device. Join it with its code.</p>}
+          {nameField}
+          {missing && <p className="small muted">You don't have a seat in that lobby on this device, or it has closed. Ask for its invite link.</p>}
           <div className="stripes" />
         </div>
         </div>
       </div>
 
       <div className="grid2">
-        <div className="panel stack">
+        <form className="panel stack" onSubmit={onSubmit(create)}>
           <span className="eyebrow">Charter a new game</span>
+          <Seg value={sandbox ? "practice" : "friends"} options={[["friends", "Play with friends"], ["practice", "Practice with bots"]]} onChange={(v) => setSandbox(v === "practice")} />
+          <span className="small muted">{sandbox ? "Try it alone: bots, a fast clock, and a seat on every team." : "You get an invite link for everyone else."}</span>
           <label className="field">Lobby name<input value={lobbyName} onChange={(e) => setLobbyName(e.target.value)} maxLength={40} /></label>
           <label className="field">Start from
             <select value={config} onChange={(e) => setConfig(e.target.value)}>
@@ -115,15 +138,13 @@ export default function Home({ missing }: { missing?: boolean }) {
               {configs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></label>
           <span className="small muted">{configs.find((c) => c.id === config)?.description || "You can change every setting in the lobby."}</span>
-          <label className="row small"><input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} style={{ width: "auto" }} />
-            Sandbox (playtesting: bots, fast clock, switch seats)</label>
-          <div><button className="primary fx-shimmer" onClick={(e) => { sparkAt(e.currentTarget); create(); }}>Open a lobby</button></div>
-        </div>
-        <div className="panel stack">
-          <span className="eyebrow">Board with a code</span>
-          <label className="field">Lobby code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC123" className="mono" maxLength={8} /></label>
-          <div><button onClick={() => join(code)}>Join</button></div>
-        </div>
+          <div><button className="primary fx-shimmer" onClick={(e) => sparkAt(e.currentTarget)}>Open a lobby</button></div>
+        </form>
+        <form className="panel stack" onSubmit={onSubmit(() => join(code))}>
+          <span className="eyebrow">Join a game</span>
+          <label className="field">Lobby code or invite link<input value={code} onChange={(e) => setCode(codeFrom(e.target.value))} placeholder="ABCD2345" className="mono" autoCapitalize="characters" autoComplete="off" /></label>
+          <div><button disabled={!code}>Join</button></div>
+        </form>
       </div>
 
       {seats.length > 0 && (

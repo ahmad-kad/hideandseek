@@ -53,3 +53,14 @@ def test_california_box_is_the_default_and_covers_the_peninsula():
     assert poly.covers(Point(-121.90, 37.33))
     hit = snap.boundary.intersection(snap.proj.to_m(poly))
     assert hit.area > snap.boundary.area * 0.99
+
+
+def test_a_full_team_leaves_the_player_where_they_were():
+    g = new_game(bots=False)
+    for i in range(6):
+        g.handle(g.add_player(f"P{i}").id, {"type": "join_team", "team": "red"}, 0)
+    late = g.add_player("Late").id
+    g.handle(late, {"type": "join_team", "team": "blue"}, 0)
+    with pytest.raises(GameError):
+        g.handle(late, {"type": "join_team", "team": "red"}, 0)
+    assert g.players[late].team == "blue" and late in g.teams["blue"]["players"]

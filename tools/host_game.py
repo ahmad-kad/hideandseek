@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,8 +14,8 @@ import urllib.request
 from pathlib import Path
 
 from hideseek.config import PORT, ROOT
+from hideseek.hosting import LOCAL, tailscale_ip
 
-LOCAL = f"http://127.0.0.1:{PORT}"
 LOG = Path(tempfile.gettempdir()) / "hideseek-host.log"
 START_TIMEOUT_S = 60
 
@@ -27,14 +26,6 @@ def healthy() -> bool:
             return json.loads(res.read()).get("ok") is True
     except (OSError, ValueError):
         return False
-
-
-def tailscale_ip() -> str | None:
-    exe = shutil.which("tailscale") or "/usr/local/bin/tailscale"
-    try:
-        return subprocess.check_output([exe, "ip", "-4"], text=True, timeout=5).split()[0]
-    except (OSError, subprocess.SubprocessError, IndexError):
-        return None
 
 
 def ensure_server() -> None:

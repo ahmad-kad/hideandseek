@@ -16,6 +16,8 @@ DB_PATH = os.environ.get("HIDESEEK_DB", str(ROOT / "hideseek.db"))
 # Docker's published port hides each guest's address, so rate limits there cover all guests together.
 IN_DOCKER = os.environ.get("HIDESEEK_DOCKER") == "1"
 
+PUBLIC_URL = os.environ.get("HIDESEEK_PUBLIC_URL", "").rstrip("/") or None     # the address to put in invites
+
 VAPID_KEY = os.environ.get("HIDESEEK_VAPID_KEY")          # Web Push key file; default: .vapid.pem beside the database
 VAPID_SUBJECT = os.environ.get("HIDESEEK_VAPID_SUBJECT", "mailto:hideseek@localhost")
 

@@ -11,6 +11,7 @@ services:
       HIDESEEK_DOCKER: "1"
       HIDESEEK_ADMIN_PORT: "8001"
       PORT: "8000"
+      HIDESEEK_PUBLIC_URL: ${HIDESEEK_PUBLIC_URL:-}
     volumes:
       - ./.docker-data:/data
       - hideseek-maps:/app/hideseek/maps
