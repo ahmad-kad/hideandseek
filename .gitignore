@@ -14,6 +14,7 @@ htmlcov/
 # Game state: the sqlite command log (lobbies, players, tokens)
 hideseek.db
 hideseek.db-*
+.docker-data/
 
 # Map builds: Silicon Valley is built on each machine; rebuilds keep the old snapshot as .bak
 hideseek/maps/silicon_valley.*

@@ -60,3 +60,23 @@ jobs:
             echo "web/dist is stale: run 'cd web && npm run build' and commit it"
             exit 1
           }
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the sandbox
+        run: |
+          mkdir -p .docker-data
+          docker compose up --build -d
+          for i in $(seq 1 90); do curl -sf localhost:8000/api/health && break; sleep 2; done
+          curl -sf localhost:8000/api/health | grep -q '"ok":true'
+          curl -sf localhost:8000/api/maps | grep -q san_jose
+      - name: Guests cannot edit maps, the host port can
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/api/maps/build/not-a-preset)" = "403"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8001/api/maps/build/not-a-preset)" = "404"
+      - name: Container logs
+        if: failure()
+        run: docker compose logs

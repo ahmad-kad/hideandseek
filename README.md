@@ -44,6 +44,20 @@ python -m hideseek                   # serves http://localhost:8000
 
 Open http://localhost:8000, enter your name, tick **Sandbox**, and **Open a lobby**.
 
+### Run it in Docker
+
+Docker keeps the game process off the rest of this computer. The container runs as an unprivileged user, its root filesystem is read-only, and the only writable places are the game database and the map volume.
+
+```bash
+python -m tools.docker_up
+```
+
+That copies `hideseek.db` and `.vapid.pem` into `.docker-data` the first time, then builds and starts the container. Guests open `http://<your-computer's-IP>:8000`. Map rebuilds, boundary uploads, and card-layer edits stay on this computer at http://127.0.0.1:8001. Port 8001 is published on localhost only.
+
+Docker hides each caller's address, so the usual localhost check cannot tell the host from a guest. The host port is what replaces that check. Do not publish 8001 on the network, and do not point a tunnel at it. A tunnel should target port 8000.
+
+Stop it with `docker compose down`. The database stays in `.docker-data`. `docker compose down -v` also deletes rebuilt maps.
+
 ### Maps included
 
 | Map | What it is |

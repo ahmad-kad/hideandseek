@@ -1,0 +1,38 @@
+services:
+  game:
+    build: .
+    ports:
+      # Guests play here. Map edits on this port are refused.
+      - "8000:8000"
+      # Host-only. Compose will not publish this port past this computer.
+      - "127.0.0.1:8001:8001"
+    environment:
+      HIDESEEK_DB: /data/hideseek.db
+      HIDESEEK_DOCKER: "1"
+      HIDESEEK_ADMIN_PORT: "8001"
+      PORT: "8000"
+    volumes:
+      - ./.docker-data:/data
+      - hideseek-maps:/app/hideseek/maps
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    mem_limit: 1g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+volumes:
+  hideseek-maps:

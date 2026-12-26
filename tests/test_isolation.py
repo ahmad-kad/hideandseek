@@ -59,6 +59,29 @@ def test_remote_clients_cannot_change_maps():
     assert srv._client_ip(tunneled) == "203.0.113.9"
 
 
+def test_docker_admin_port_is_the_host_computer(monkeypatch):
+    monkeypatch.setenv("HIDESEEK_ADMIN_PORT", "8001")
+    monkeypatch.setenv("PORT", "8000")
+    gateway = SimpleNamespace(host="172.17.0.1")
+
+    public = SimpleNamespace(client=gateway, headers={}, scope={"server": ("0.0.0.0", 8000)})
+    try:
+        srv.require_host(public)
+        raise AssertionError("published game port was allowed to change maps")
+    except HTTPException as exc:
+        assert exc.status_code == 403
+
+    admin = SimpleNamespace(client=gateway, headers={}, scope={"server": ("0.0.0.0", 8001)})
+    srv.require_host(admin)
+
+    tunneled = SimpleNamespace(client=gateway, headers={"cf-ray": "test"}, scope={"server": ("0.0.0.0", 8001)})
+    try:
+        srv.require_host(tunneled)
+        raise AssertionError("tunnel reached the admin port")
+    except HTTPException as exc:
+        assert exc.status_code == 403
+
+
 def test_websocket_token_stays_out_of_the_url():
     client = TestClient(srv.app)
     created = client.post("/api/lobbies", json={"host_name": "Ana", "name": "Socket", "sandbox": True}).json()

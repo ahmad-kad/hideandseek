@@ -187,9 +187,32 @@ def _client_ip(request: Request) -> str:
     return peer
 
 
+def _listen_port(request: Request) -> int | None:
+    server = (getattr(request, "scope", None) or {}).get("server")
+    if isinstance(server, (list, tuple)) and len(server) >= 2 and server[1] is not None:
+        return int(server[1])
+    return None
+
+
+def _admin_port() -> int | None:
+    """Host-only listener used when Docker hides the real caller address."""
+    raw = os.environ.get("HIDESEEK_ADMIN_PORT", "").strip()
+    if not raw:
+        return None
+    port = int(raw)
+    public = int(os.environ.get("PORT", "8000"))
+    if port == public:
+        return None
+    return port
+
+
 def require_host(request: Request) -> None:
     """Allow map changes from this computer, or from a caller that knows HIDESEEK_ADMIN."""
     if _peer_ip(request) in _HOSTS and not _via_tunnel(request):
+        return
+    # Published container ports arrive from Docker's gateway, including the host's own browser.
+    # The admin port is published on 127.0.0.1 only, so reaching it means the caller is on this computer.
+    if _admin_port() is not None and _listen_port(request) == _admin_port() and not _via_tunnel(request):
         return
     secret = os.environ.get("HIDESEEK_ADMIN", "")
     offered = request.headers.get("x-hideseek-admin", "")
@@ -199,6 +222,10 @@ def require_host(request: Request) -> None:
 
 
 def _allow(request: Request, action: str, limit: int, window: float) -> None:
+    # Docker's published port hides each guest's address, so every caller shares one bucket.
+    # The higher ceiling still stops a flood, and leaves room for a full lobby to join.
+    if os.environ.get("HIDESEEK_DOCKER") == "1":
+        limit = {"create": 40, "join": 80}.get(action, limit)
     now = time.time()
     key = (_client_ip(request), action)
     with _HITS_LOCK:
