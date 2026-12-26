@@ -152,6 +152,15 @@ def population_for(map_id: str) -> dict | None:
     return _POP[map_id]
 
 
+def join_cells(cells: list):
+    """Union of neighbouring Voronoi cells. GEOS 3.14 can return a few that cross themselves by a
+    rounding error; those need repairing first."""
+    try:
+        return shapely.union_all(cells)
+    except shapely.errors.GEOSException:
+        return shapely.union_all(shapely.make_valid(cells))
+
+
 @dataclass
 class Proj:
     lon0: float
@@ -455,7 +464,7 @@ class Snapshot:
             for cell in vor.geoms:
                 j = int(locator.nearest(cell.representative_point()))
                 parts.setdefault(owner[j], []).append(cell)
-            out = {i: shapely.union_all(parts.get(i, [])).intersection(self.world) for i in idxs}
+            out = {i: join_cells(parts.get(i, [])).intersection(self.world) for i in idxs}
             # standing inside an area wins; overlapping areas go to the lowest index (processed last).
             # A cell only ever grows by its own area, so the cells an area can touch are those whose
             # first shape or own area meets it: two tree lookups instead of testing every cell.
