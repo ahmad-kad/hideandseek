@@ -122,11 +122,44 @@ Everything is frozen into `hideseek/maps/silicon_valley.json.xz` (+ `.gtfs.sqlit
 
 Bots drive any team made up only of bots. A team with a human on it waits for the human.
 
+### Who can host and who can join
+
+The host computer has to stay on, with the game server listening on port 8000. Each player needs a browser, the address the host shares, a name, and the lobby code.
+
+An SJSU account is not required. Anyone on the same Wi-Fi can open `http://<your-computer's-IP>:8000`. The Tailscale address only works for devices already on this SJSU tailnet, so it is the remote path for people who can sign in to that network. It is not a public internet address.
+
+To let people outside SJSU play when they are not on the same Wi-Fi, use one of these:
+
+- Invite them to a Tailscale network you control, then share that Tailscale address.
+- Start an HTTPS tunnel, for example `cloudflared tunnel --url http://localhost:8000`, and share the `https://` link it prints. That link works for anyone who has it, and phones can use live GPS. Map rebuilds stay blocked for tunnel guests. A quick tunnel allows 200 requests in flight; 16 players fit, including one live connection each. Reload the game after a server update so the seat token is sent in the connection instead of the address.
+
+Do not port-forward port 8000, and do not turn on Tailscale Funnel, unless you mean to publish the game.
+
 ### Playing with friends on the same network
 
 Others open `http://<your-computer's-IP>:8000` and join with the lobby code. Phones can drop pins by tapping the map (honor system).
 
+Share the lobby code yourself. The departures board does not publish codes, and a lobby id in the address bar cannot be used to join. Map rebuilds, boundary uploads, and card-layer edits only work from this computer (`http://127.0.0.1:8000`). Guests can create a lobby, join with a code, and play. Do not port-forward port 8000 to the public internet, and do not turn on Tailscale Funnel for this server. A Tailscale or same-Wi-Fi address is enough for friends. `/api/lobbies/<code>/export` needs the host's player token: `?token=...`.
+
 **Live GPS needs HTTPS on phones** (browsers only allow location on secure pages). The easiest route is a tunnel such as `cloudflared tunnel --url http://localhost:8000`, then share the https link it prints. Keep the app open on one phone per team: phones throttle location when the screen locks.
+
+### Playing from a phone over Tailscale
+
+The game server listens on port 8000. A phone on the same Tailscale network can open the computer's Tailscale address. Start or reuse the server and print that address with:
+
+```bash
+python -m tools.host_game
+```
+
+Then, on the phone, connect Tailscale and open the printed `http://100.x.x.x:8000` address. The desktop window does the same thing:
+
+```bash
+cd desktop && npm install && npm start
+```
+
+Use **Phone** in the menu to copy the address. Electron runs on this computer. The phone uses Safari or Chrome.
+
+This SJSU tailnet has MagicDNS and Tailscale Serve turned off, so the phone address is plain HTTP. Pins and the rest of the game work. Live GPS and lock-screen alerts still need HTTPS, which the tailnet admin has to enable before `tailscale serve` can publish an `https://….ts.net` address.
 
 ### Alerts and lock-screen notifications
 
@@ -154,7 +187,7 @@ With the app in front, new questions, answers, curses and deadlines play a tone 
 | Curses | Casting costs enforced (discards, dice rolls, seeker distance in live mode, honor confirmation), blocking rule, timers, proof and accept |
 | Location | Honor (pins) or live (browser GPS); live mode auto-detects the end game |
 | Commit-reveal | Hider's station is hashed at the end of hiding and revealed after the round |
-| Persistence | SQLite command log; lobbies are rebuilt by replay on restart; position updates that change nothing else keep one row per player (the log is ~20x smaller, and older logs compact on the next start); `/api/lobbies/<code>/export` for bug reports |
+| Persistence | SQLite command log; lobbies are rebuilt by replay on restart; position updates that change nothing else keep one row per player (the log is ~20x smaller, and older logs compact on the next start); `/api/lobbies/<code>/export?token=<host token>` for bug reports |
 | Notifications | In-app tones, vibration and an unread count; installable app (manifest + service worker) with Web Push for asks, curses and deadlines, sent only to players whose app is not in front |
 | Discord | Webhooks: public announcements + one private feed per team (set in lobby → Discord webhooks) |
 | Testing | Sandbox clock (1–120×), seat switching, god view, simulated teams, headless balance runs, 16 tests |

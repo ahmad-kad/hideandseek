@@ -311,8 +311,8 @@ export default function Game({ game, session }: { game: any; session: Session })
   useEffect(() => {
     if (!layers.trails || !r) { setTrailData(null); return; }
     let live = true;
-    const load = () => api(`/api/lobbies/${view.id}/trails`, { token: session.token, view_as: view.me?.id })
-      .then((d) => { if (live) setTrailData(d); }).catch(() => {});
+    const load = () => { if (!document.hidden) api(`/api/lobbies/${view.id}/trails`, { token: session.token, view_as: view.me?.id })
+      .then((d) => { if (live) setTrailData(d); }).catch(() => {}); };
     load();
     const t = window.setInterval(load, TRAIL_REFRESH_MS);
     return () => { live = false; clearInterval(t); };

@@ -36,15 +36,20 @@ class Store:
             """
         )
         # lobbies saved before rules were versioned were played under rules 1
-        if "rules" not in {c[1] for c in self.db.execute("PRAGMA table_info(lobbies)")}:
+        cols = {c[1] for c in self.db.execute("PRAGMA table_info(lobbies)")}
+        if "rules" not in cols:
             self.db.execute("ALTER TABLE lobbies ADD COLUMN rules INTEGER NOT NULL DEFAULT 1")
             self.db.commit()
+        # Older lobbies have no stored code; they keep the code derived from the lobby id.
+        if "code" not in cols:
+            self.db.execute("ALTER TABLE lobbies ADD COLUMN code TEXT")
+            self.db.commit()
 
-    def create_lobby(self, lid, name, host_name, host_token, sandbox, seed, created, rules: int = 1):
+    def create_lobby(self, lid, name, host_name, host_token, sandbox, seed, created, rules: int = 1, code: str | None = None):
         with self.lock:
-            self.db.execute("INSERT INTO lobbies (id,name,host_name,host_token,sandbox,seed,created,clock_t,speed,rules) "
-                            "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                            (lid, name, host_name, host_token, int(sandbox), seed, created, 0.0, 1.0, rules))
+            self.db.execute("INSERT INTO lobbies (id,name,host_name,host_token,sandbox,seed,created,clock_t,speed,rules,code) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (lid, name, host_name, host_token, int(sandbox), seed, created, 0.0, 1.0, rules, code))
             self.db.commit()
 
     def save_clocks(self, clocks: list[tuple[str, float, float]]):
@@ -87,7 +92,7 @@ class Store:
 
     def lobbies(self):
         with self.lock:
-            return self.db.execute("SELECT id,name,host_name,host_token,sandbox,seed,created,clock_t,speed,rules "
+            return self.db.execute("SELECT id,name,host_name,host_token,sandbox,seed,created,clock_t,speed,rules,code "
                                    "FROM lobbies").fetchall()
 
     def commands(self, lid):

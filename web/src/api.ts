@@ -54,19 +54,19 @@ export function useGame(session: Session | null) {
     };
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const q = new URLSearchParams({ token: session.token });
-      if (seat.current.pid) q.set("view_as", seat.current.pid);
-      if (seat.current.god) q.set("god", "1");
-      const sock = new WebSocket(`${proto}://${location.host}/ws/${session.lobby}?${q}`);
+      const sock = new WebSocket(`${proto}://${location.host}/ws/${session.lobby}`);
       ws.current = sock;
       sock.onopen = () => {
-        setConnected(true); retry = 0; lastMsg = Date.now();
-        sock.send(JSON.stringify({ type: "visibility", visible: !document.hidden }));
+        retry = 0; lastMsg = Date.now();
+        sock.send(JSON.stringify({
+          type: "auth", token: session.token, view_as: seat.current.pid, god: !!seat.current.god,
+          visible: !document.hidden,
+        }));
       };
       sock.onmessage = (ev) => {
         lastMsg = Date.now();
         const msg = JSON.parse(ev.data);
-        if (msg.type === "state") { setView(msg.view); setRecvAt(Date.now()); }
+        if (msg.type === "state") { setConnected(true); setView(msg.view); setRecvAt(Date.now()); }
         else if (msg.type === "ok" || msg.type === "error") {
           const p = pending.current.get(msg.id);
           if (p) { pending.current.delete(msg.id); msg.type === "ok" ? p.resolve(true) : p.reject(new Error(msg.message)); }

@@ -59,6 +59,7 @@ export default function Home({ missing }: { missing?: boolean }) {
   const [lobbies, setLobbies] = useState<any[]>([]);
   const toast = useToast();
   const mine = loadSessions();
+  const seats = Object.values(mine);
   const [splash, setSplash] = useState(() => {
     if (reducedMotion()) return false;
     try { return !sessionStorage.getItem(SPLASH_KEY); } catch { return false; }
@@ -66,8 +67,8 @@ export default function Home({ missing }: { missing?: boolean }) {
   const endSplash = () => { setSplash(false); try { sessionStorage.setItem(SPLASH_KEY, "1"); } catch { /* private mode */ } };
 
   useEffect(() => {
-    const load = () => api("/api/lobbies").then(setLobbies).catch(() => {});
-    load(); const t = setInterval(load, 4000); return () => clearInterval(t);
+    const load = () => { if (!document.hidden) api("/api/lobbies").then(setLobbies).catch(() => {}); };
+    load(); const t = setInterval(load, 10000); return () => clearInterval(t);
   }, []);
 
   const remember = (n: string) => { try { localStorage.setItem("hs-name", n); } catch { /* ignore */ } };
@@ -120,18 +121,33 @@ export default function Home({ missing }: { missing?: boolean }) {
         </div>
       </div>
 
+      {seats.length > 0 && (
+        <div className="board">
+          <div className="board-head"><span>Your seats</span><span>{seats.length}</span></div>
+          {seats.map((s) => (
+            <div className="board-row" key={s.lobby}>
+              <span className="flap">You</span>
+              <span>{s.name || "Player"}</span>
+              <span className="who">{s.code} · saved on this device</span>
+              <span className="row">
+                <button className="chip" onClick={() => { location.hash = `#/l/${s.lobby}`; }}>Return</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="board">
         <div className="board-head"><span>Departures</span><span>{lobbies.length} lobbies</span></div>
         {lobbies.length === 0 && <div className="board-row"><span /><span className="muted">No departures scheduled</span><span /><span /></div>}
         {lobbies.map((l, i) => (
-          <div className="board-row fx-pop" key={l.id} style={{ animationDelay: `${Math.min(i, 8) * 0.05}s` }}>
+          <div className="board-row fx-pop" key={`${l.name}-${l.phase}-${i}`} style={{ animationDelay: `${Math.min(i, 8) * 0.05}s` }}>
             <span className="flap" style={{ minWidth: 0 }}>{l.sandbox ? "Test" : "Live"}</span>
-            <span>{l.name}<div className="who">{l.code} · {l.map} · {l.preset.replace("_", " ")}</div></span>
+            <span>{l.name}<div className="who">{l.map} · {l.preset.replace("_", " ")}</div></span>
             <span className="who">{l.players} players{l.bots ? ` + ${l.bots} bots` : ""}</span>
             <span className="row">
               <span className={`flap ${l.phase === "lobby" ? "go" : l.phase === "playing" ? "wait" : "off"}`}>
                 {l.phase === "lobby" ? "Boarding" : l.phase === "playing" ? "Departed" : "Arrived"}</span>
-              <button className="chip" onClick={() => join(l.id)}>{mine[l.id] ? "Return" : "Board"}</button>
             </span>
           </div>
         ))}

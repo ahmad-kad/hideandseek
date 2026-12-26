@@ -22,6 +22,7 @@ hideseek/maps/*.tmp
 
 # Web: dependencies and dev caches (web/dist stays tracked so the server runs without Node)
 web/node_modules/
+desktop/node_modules/
 web/.vite/
 *.tsbuildinfo
 

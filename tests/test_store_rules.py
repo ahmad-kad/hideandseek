@@ -15,5 +15,5 @@ def test_lobbies_saved_before_rules_versions_replay_under_rules_1(tmp_path):
 
     store = Store(path)
     store.create_lobby("new00001", "t", "Host", "tok", True, 8, 0.0, rules=RULES_VERSION)
-    rules = {row[0]: row[-1] for row in store.lobbies()}
+    rules = {row[0]: row[9] for row in store.lobbies()}
     assert rules == {"old00001": 1, "new00001": RULES_VERSION}

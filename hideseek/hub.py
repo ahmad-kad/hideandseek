@@ -119,14 +119,17 @@ class Lobby:
                               {"type": "_join", "name": p.name, "token": p.token})
         return p.id, p.token
 
-    def summary(self) -> dict:
+    def summary(self, public: bool = False) -> dict:
         g = self.game
         with g.lock:
             players = list(g.players.values())
-        return {"id": g.id, "code": g.code, "name": g.name, "phase": g.phase, "sandbox": g.sandbox,
-                "players": sum(1 for p in players if not p.is_bot),
-                "bots": sum(1 for p in players if p.is_bot),
-                "map": g.settings["map_id"], "preset": g.settings["preset"], "speed": self.clock.speed}
+        out = {"name": g.name, "phase": g.phase, "sandbox": g.sandbox,
+               "players": sum(1 for p in players if not p.is_bot),
+               "bots": sum(1 for p in players if p.is_bot),
+               "map": g.settings["map_id"], "preset": g.settings["preset"], "speed": self.clock.speed}
+        if not public:
+            out = {"id": g.id, "code": g.code, **out}
+        return out
 
 
 _FRAG_KEY = secrets.token_hex(12)    # unguessable, so no player-typed text can pose as a fragment
@@ -168,8 +171,10 @@ class Hub:
         """Replay every lobby, compacting runs of quiet moves the same way `Lobby.execute` does live
         (logs written before that rule existed, or by a crash mid-run, shrink on the next start)."""
         dropped = 0
-        for lid, name, host_name, host_token, sandbox, seed, created, clock_t, speed, rules in self.store.lobbies():
+        for lid, name, host_name, host_token, sandbox, seed, created, clock_t, speed, rules, code in self.store.lobbies():
             g = Game(lid, name, host_name, sandbox=bool(sandbox), seed=seed, rules=rules)
+            if code:
+                g.code = code
             g.players[g.host_id].token = host_token
             seq, last_t = 0, 0.0
             quiet, superseded = QuietMoves(), []
@@ -206,8 +211,10 @@ class Hub:
         lid = secrets.token_hex(4)
         seed = secrets.randbits(31)
         g = Game(lid, name or "Hide X Hunt", host_name, sandbox=sandbox, seed=seed)
+        # Independent of the lobby id, which appears in the page URL after someone joins.
+        g.code = self._fresh_code()
         host = g.players[g.host_id]
-        self.store.create_lobby(lid, g.name, host.name, host.token, sandbox, seed, time.time(), rules=g.rules)
+        self.store.create_lobby(lid, g.name, host.name, host.token, sandbox, seed, time.time(), rules=g.rules, code=g.code)
         lobby = Lobby(g, self.store, Clock(0.0, 1.0))
         self.lobbies[lid] = lobby
         # New-lobby defaults go through the command log, not Game's defaults: restored games replay
@@ -223,10 +230,24 @@ class Hub:
         key = key.strip()
         if key in self.lobbies:
             return self.lobbies[key]
+        return self.find_code(key)
+
+    def find_code(self, code: str) -> Lobby:
+        """Join looks up the boarding code only. The lobby id is not a join secret: it is in the URL."""
+        code = code.strip().upper()
         for l in self.lobbies.values():
-            if l.game.code == key.upper():
+            if l.game.code == code:
                 return l
         raise HTTPException(404, "No lobby with that code")
+
+    def _fresh_code(self) -> str:
+        alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+        taken = {l.game.code for l in self.lobbies.values()}
+        for _ in range(32):
+            code = "".join(secrets.choice(alphabet) for _ in range(8))
+            if code not in taken:
+                return code
+        raise HTTPException(500, "Could not allocate a lobby code")
 
     def auth(self, lobby: Lobby, token: str) -> str:
         for p in lobby.game.players.values():

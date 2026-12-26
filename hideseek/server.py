@@ -11,6 +11,7 @@ import hashlib
 import json as _json
 import logging
 import os
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -36,6 +37,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = os.environ.get("HIDESEEK_DB", str(ROOT / "hideseek.db"))
 WEB_DIST = ROOT / "web" / "dist"
 ADVISE_MAX_ROWS = 300    # more than any catalog holds
+# Map rebuilds and layer edits stay on the computer running the game. Guests reach it from
+# another address, so they can play without being able to rewrite the frozen maps.
+_HOSTS = {"127.0.0.1", "::1", "testclient"}
+_HITS: dict[tuple[str, str], list[float]] = {}
+_HITS_LOCK = threading.Lock()
 
 store = Store(DB_PATH)
 hub = Hub(store)
@@ -163,6 +169,46 @@ def result_json(request: Request, value: dict) -> Response:
 STARTED = time.time()
 
 
+def _peer_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _via_tunnel(request: Request) -> bool:
+    """cloudflared connects from this computer, so the TCP peer looks local. Cloudflare marks the hop."""
+    return bool(request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip"))
+
+
+def _client_ip(request: Request) -> str:
+    """Guest address for rate limits. Trust Cloudflare's client IP only on the local tunnel hop."""
+    peer = _peer_ip(request)
+    if peer in _HOSTS and _via_tunnel(request):
+        forwarded = (request.headers.get("cf-connecting-ip") or "").strip()
+        return forwarded or "tunnel"
+    return peer
+
+
+def require_host(request: Request) -> None:
+    """Allow map changes from this computer, or from a caller that knows HIDESEEK_ADMIN."""
+    if _peer_ip(request) in _HOSTS and not _via_tunnel(request):
+        return
+    secret = os.environ.get("HIDESEEK_ADMIN", "")
+    offered = request.headers.get("x-hideseek-admin", "")
+    if secret and offered and len(offered) == len(secret) and secrets.compare_digest(offered, secret):
+        return
+    raise HTTPException(403, "Only the host computer can change maps")
+
+
+def _allow(request: Request, action: str, limit: int, window: float) -> None:
+    now = time.time()
+    key = (_client_ip(request), action)
+    with _HITS_LOCK:
+        hits = [t for t in _HITS.get(key, []) if now - t < window]
+        if len(hits) >= limit:
+            raise HTTPException(429, "Too many tries. Wait a few minutes.")
+        hits.append(now)
+        _HITS[key] = hits
+
+
 @app.get("/api/health")
 def api_health():
     """Liveness for monitors and the CI smoke test: counts only, nothing about players."""
@@ -185,7 +231,8 @@ def api_maps():
 
 
 @app.post("/api/maps/build/{preset}")
-def api_build_map(preset: str):
+def api_build_map(preset: str, request: Request):
+    require_host(request)
     if preset not in PRESETS:
         raise HTTPException(404, "Unknown map preset")
     st = BUILD_STATUS.get(preset)
@@ -343,7 +390,8 @@ class BoundaryBody(BaseModel):
 
 
 @app.post("/api/maps/{map_id}/boundaries")
-def api_add_boundaries(map_id: str, body: BoundaryBody):
+def api_add_boundaries(map_id: str, body: BoundaryBody, request: Request):
+    require_host(request)
     """Add a boundary set (e.g. city council districts) from a GeoJSON FeatureCollection of polygons."""
     from shapely.geometry import mapping as _mapping, shape as _shape
     if not geo.map_exists(map_id):
@@ -465,7 +513,8 @@ def api_layers(map_id: str):
 
 
 @app.post("/api/maps/{map_id}/layers")
-def api_add_layer(map_id: str, body: LayerBody):
+def api_add_layer(map_id: str, body: LayerBody, request: Request):
+    require_host(request)
     """Start fetching a place layer (runs in the background; poll the job)."""
     if not geo.map_exists(map_id):
         raise HTTPException(404, "No such map")
@@ -505,7 +554,8 @@ class LayerPatch(BaseModel):
 
 
 @app.patch("/api/maps/{map_id}/layers/{key}")
-def api_patch_layer(map_id: str, key: str, body: LayerPatch):
+def api_patch_layer(map_id: str, key: str, body: LayerPatch, request: Request):
+    require_host(request)
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         layer = poi_store.update_layer(map_id, key, changes)
@@ -518,7 +568,8 @@ def api_patch_layer(map_id: str, key: str, body: LayerPatch):
 
 
 @app.delete("/api/maps/{map_id}/layers/{key}")
-def api_delete_layer(map_id: str, key: str):
+def api_delete_layer(map_id: str, key: str, request: Request):
+    require_host(request)
     if not poi_store.delete_layer(map_id, key):
         raise HTTPException(404, "No such layer")
     return {"ok": True}
@@ -526,18 +577,21 @@ def api_delete_layer(map_id: str, key: str):
 
 @app.get("/api/lobbies")
 def api_lobbies():
-    return [l.summary() for l in hub.lobbies.values()]
+    # Names and phases are fine to show. Codes and lobby ids would let a stranger walk into any game.
+    return [l.summary(public=True) for l in hub.lobbies.values()]
 
 
 @app.post("/api/lobbies")
-def api_create(body: CreateBody):
+def api_create(body: CreateBody, request: Request):
+    _allow(request, "create", 12, 600)
     lobby, pid, token = hub.create(body.name, body.host_name, body.sandbox)
     return {"lobby": lobby.game.id, "code": lobby.game.code, "player": pid, "token": token}
 
 
 @app.post("/api/lobbies/{key}/join")
-def api_join(key: str, body: JoinBody):
-    lobby = hub.find(key)
+def api_join(key: str, body: JoinBody, request: Request):
+    _allow(request, "join", 20, 600)
+    lobby = hub.find_code(key)
     pid, token = lobby.join(body.name)
     return {"lobby": lobby.game.id, "code": lobby.game.code, "player": pid, "token": token}
 
@@ -680,26 +734,40 @@ def api_push_unsubscribe(key: str, body: PushBody):
 
 
 @app.get("/api/lobbies/{key}/export")
-def api_export(key: str):
+def api_export(key: str, token: str = ""):
     lobby = hub.find(key)
+    pid = hub.auth(lobby, token)
+    if pid != lobby.game.host_id:
+        raise HTTPException(403, "Only the lobby host can export the command log")
     return JSONResponse({"lobby": lobby.summary(), "seed": lobby.game.seed,
                          "commands": [{"seq": s, "t": t, "pid": p, "cmd": c if c.get("type") != "_join" else {**c, "token": "…"}}
                                       for s, t, p, c in store.commands(lobby.game.id)]})
 
 
 @app.websocket("/ws/{key}")
-async def ws_endpoint(ws: WebSocket, key: str, token: str, view_as: str | None = None, god: int = 0):
+async def ws_endpoint(ws: WebSocket, key: str):
+    """The player token arrives in the first message, so it stays out of the URL and the access log."""
     lobby = hub.find(key)
+    await ws.accept()
     try:
-        pid = hub.auth(lobby, token)
+        hello = await asyncio.wait_for(ws.receive_json(), timeout=5)
+    except (TimeoutError, WebSocketDisconnect, ValueError, TypeError):
+        await ws.close(code=4403)
+        return
+    if not isinstance(hello, dict) or hello.get("type") != "auth":
+        await ws.close(code=4403)
+        return
+    try:
+        pid = hub.auth(lobby, str(hello.get("token") or ""))
     except HTTPException:
         await ws.close(code=4403)
         return
     g = lobby.game
     sandbox_host = g.sandbox and pid == g.host_id
+    view_as = hello.get("view_as")
     acting = view_as if (sandbox_host and view_as in g.players) else pid
-    await ws.accept()
-    lobby.sockets[ws] = {"pid": pid, "view_as": acting, "god": bool(god) and sandbox_host, "version": None}
+    lobby.sockets[ws] = {"pid": pid, "view_as": acting, "god": bool(hello.get("god")) and sandbox_host,
+                         "visible": bool(hello.get("visible", True)), "version": None}
     await hub.push(lobby, force=True)
     try:
         while True:
@@ -742,10 +810,12 @@ if WEB_DIST.exists():
 
     @app.get("/{path:path}")
     def spa(path: str):
-        f = WEB_DIST / path
-        if path and f.is_file():
-            # the service worker and manifest have fixed names, so they must be revalidated
-            fixed_name = path in ("sw.js", "manifest.webmanifest")
-            return FileResponse(f, headers={"Cache-Control": "no-cache"} if fixed_name else None)
+        root = WEB_DIST.resolve()
+        if path:
+            candidate = (WEB_DIST / path).resolve()
+            if candidate.is_file() and candidate.is_relative_to(root):
+                # the service worker and manifest have fixed names, so they must be revalidated
+                fixed_name = path in ("sw.js", "manifest.webmanifest")
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"} if fixed_name else None)
         # The HTML names hashed assets, so a cached copy keeps serving a stale UI.
-        return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})

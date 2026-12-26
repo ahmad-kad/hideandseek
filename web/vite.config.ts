@@ -7,6 +7,9 @@ export default defineConfig({
   build: {
     // the map engine changes far less often than the app: its own file stays cached across releases
     rollupOptions: { output: { manualChunks: { maplibre: ["maplibre-gl"] } } },
+    // The home page does not draw a map. Preloading the map engine makes every guest download it
+    // before they join, which is the burst most likely to crowd a shared tunnel.
+    modulePreload: { resolveDependencies: (_url, deps) => deps.filter((dep) => !dep.includes("maplibre")) },
     chunkSizeWarningLimit: 900,
   },
   server: {
