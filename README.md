@@ -21,6 +21,14 @@ A Jet Lag–style hide-and-seek game service for up to 16 players in 4 teams: a 
   </tr>
 </table>
 
+## A simulated game
+
+One sandbox round on the San José map: four bot teams, car travel, clock at 30×. The possible area starts at the whole map and shrinks as the seekers ask, then a seeker reaches the hiding zone.
+
+[![Simulated game on the San José map](docs/images/sim-poster.jpg)](docs/media/sim.mp4)
+
+[Watch the clip](docs/media/sim.mp4) (25 seconds).
+
 ## Quick start
 
 You need Python 3.11+ (Node is only needed if you change the web app; a built copy is included).
