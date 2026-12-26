@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 
 class GameError(Exception):
@@ -49,7 +50,6 @@ CAP_DEFAULT = {"small": 180, "medium": 300, "large": 600}
 RULES_VERSION = 4
 RAIL_ZONE_M = {"us": 1609.344, "metric": 1500.0}
 SURVIVOR_CACHE_SIZE = 8   # a preview counts stations on the map and each answer's outcome
-CURSE_BLOCK_TRANSIT = ("transit", "questions+transit")
 
 
 def _default_map() -> str:
@@ -58,13 +58,6 @@ def _default_map() -> str:
         if map_exists(m):
             return m
     return "testville"
-
-
-# South San Jose through Palo Alto. Clipped to whatever of the frozen map it overlaps.
-SAN_JOSE_TO_PALO_ALTO = {
-    "label": "San Jose to Palo Alto",
-    "south": 37.19, "west": -122.21, "north": 37.48, "east": -121.72,
-}
 
 
 # The state. On the frozen San Jose snapshot this intersects to the whole map.
@@ -124,12 +117,9 @@ def normalize_play_bounds(value, snap, radius: float, free_anchor: bool) -> dict
     if geom.geom_type != "Polygon":
         geom = max(geom.geoms, key=lambda g: g.area)
     geom = orient(geom, sign=1.0)
-    hit = snap.boundary.intersection(snap.proj.to_m(geom))
-    if hit.is_empty or hit.area < 500_000:
-        raise GameError("Those bounds miss this map, or cover less than half a square kilometre")
-    if not free_anchor:
-        if not any(p.buffer(radius).intersection(hit).area > 1 for p in snap.station_pt.values()):
-            raise GameError("No station zone sits inside those bounds. Widen them, or play by car or on foot.")
+    _check_playable(snap, snap.proj.to_m(geom), radius, free_anchor,
+                    "Those bounds miss this map, or cover less than half a square kilometre",
+                    "No station zone sits inside those bounds. Widen them, or play by car or on foot.")
     coords = [[round(x, 6), round(y, 6)] for x, y in geom.exterior.coords]
     out = {"polygon": {"type": "Polygon", "coordinates": [coords]}}
     if label:
@@ -138,6 +128,15 @@ def normalize_play_bounds(value, snap, radius: float, free_anchor: bool) -> dict
 
 
 MAX_BOUND_REGIONS = 400
+MIN_PLAY_AREA_M2 = 500_000
+
+
+def _check_playable(snap, area, radius: float, free_anchor: bool, too_small: str, no_station: str) -> None:
+    hit = snap.boundary.intersection(area)
+    if hit.is_empty or hit.area < MIN_PLAY_AREA_M2:
+        raise GameError(too_small)
+    if not free_anchor and not any(p.buffer(radius).intersection(hit).area > 1 for p in snap.station_pt.values()):
+        raise GameError(no_station)
 
 
 def _normalize_regions(value, label: str, snap, radius: float, free_anchor: bool) -> dict:
@@ -157,12 +156,28 @@ def _normalize_regions(value, label: str, snap, radius: float, free_anchor: bool
         raise GameError(f"Pick at most {MAX_BOUND_REGIONS} areas")
     if not set(ids) <= known:
         raise GameError("Some of those areas aren't in that boundary set")
-    hit = unary_union([poly for rid, _, poly in snap.admin[level] if rid in ids]).intersection(snap.boundary)
-    if hit.is_empty or hit.area < 500_000:
-        raise GameError("Those areas cover less than half a square kilometre of this map")
-    if not free_anchor and not any(p.buffer(radius).intersection(hit).area > 1 for p in snap.station_pt.values()):
-        raise GameError("No station zone sits inside those areas. Add more, or play by car or on foot.")
+    _check_playable(snap, unary_union([poly for rid, _, poly in snap.admin[level] if rid in ids]), radius, free_anchor,
+                    "Those areas cover less than half a square kilometre of this map",
+                    "No station zone sits inside those areas. Add more, or play by car or on foot.")
     return {"regions": {"set": level, "ids": ids}, "label": label or f"{len(ids)} areas"}
+
+
+WEBHOOK_HOSTS = {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"}
+
+
+def clean_webhooks(raw) -> dict:
+    """The server posts to these URLs, so only Discord webhooks are accepted: anything else would let a
+    lobby host aim requests at this computer's own network."""
+    if not isinstance(raw or {}, dict):
+        raise GameError("Webhooks are a set of Discord URLs")
+    out = {str(k): str(url).strip() for k, url in (raw or {}).items() if url}
+    if not set(out) <= {"announce", *(t["id"] for t in TEAM_SLOTS)}:
+        raise GameError("Webhooks are for announcements or a team")
+    for url in out.values():
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.netloc not in WEBHOOK_HOSTS or not parts.path.startswith("/api/webhooks/"):
+            raise GameError("Paste a Discord webhook URL (https://discord.com/api/webhooks/…)")
+    return out
 
 
 def default_settings() -> dict:

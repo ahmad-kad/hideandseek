@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.png" alt="Hide X Hunt" width="100%"></p>
+<p align="center"><img src="docs/images/banner.webp" alt="Hide X Hunt" width="100%"></p>
 
 # Hide X Hunt
 
@@ -10,16 +10,16 @@ Project page: https://ahmad-kad.github.io/hideandseek/
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screen-ask.png" alt="Ask panel with the question menu beside the carved map"><br><sub><b>Ask.</b> The question menu beside the live map; the outline is everywhere the hider can still be.</sub></td>
-    <td width="50%"><img src="docs/images/screen-board.png" alt="Corkboard with the carved map, answers as sticky notes and a case file"><br><sub><b>Board.</b> The carved map, every answer as a sticky note, and the case file.</sub></td>
+    <td width="50%"><img src="docs/images/screen-ask.webp" alt="Ask panel with the question menu beside the carved map"><br><sub><b>Ask.</b> The question menu beside the live map; the outline is everywhere the hider can still be.</sub></td>
+    <td width="50%"><img src="docs/images/screen-board.webp" alt="Corkboard with the carved map, answers as sticky notes and a case file"><br><sub><b>Board.</b> The carved map, every answer as a sticky note, and the case file.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/screen-answer.png" alt="Hider answer panel with the frozen map's suggested answer"><br><sub><b>Answer.</b> The hider sees what the frozen map says and confirms or overrides it.</sub></td>
-    <td><img src="docs/images/screen-cards.png" alt="Draw 3, keep 1 reward dialog with time bonus cards"><br><sub><b>Cards.</b> Answering pays a draw: time bonuses, powerups and curses.</sub></td>
+    <td><img src="docs/images/screen-answer.webp" alt="Hider answer panel with the frozen map's suggested answer"><br><sub><b>Answer.</b> The hider sees what the frozen map says and confirms or overrides it.</sub></td>
+    <td><img src="docs/images/screen-cards.webp" alt="Draw 3, keep 1 reward dialog with time bonus cards"><br><sub><b>Cards.</b> Answering pays a draw: time bonuses, powerups and curses.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/screen-home.png" alt="Home page for opening or joining a lobby"><br><sub><b>Lobbies.</b> Open a game or board one with a code; sandbox mode adds bots and a fast clock.</sub></td>
-    <td><img src="docs/images/screen-leaderboard.png" alt="Leaderboard ranking teams by time hidden"><br><sub><b>Leaderboard.</b> Teams ranked by time hidden, with each round's result.</sub></td>
+    <td><img src="docs/images/screen-home.webp" alt="Home page for opening or joining a lobby"><br><sub><b>Lobbies.</b> Open a game or board one with a code; sandbox mode adds bots and a fast clock.</sub></td>
+    <td><img src="docs/images/screen-leaderboard.webp" alt="Leaderboard ranking teams by time hidden"><br><sub><b>Leaderboard.</b> Teams ranked by time hidden, with each round's result.</sub></td>
   </tr>
 </table>
 
@@ -33,32 +33,72 @@ One sandbox round on the San José map: four bot teams, car travel, clock at 30�
 
 ## Quick start
 
-You need Python 3.11+ (Node is only needed if you change the web app; a built copy is included).
+You need Python 3.11+. Node is only needed to change the web app; a built copy is included.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m hideseek                   # serves http://localhost:8000
+python -m hideseek                 # serves http://localhost:8000
 ```
 
-Open http://localhost:8000, enter your name, tick **Sandbox**, and **Open a lobby**.
+Open http://localhost:8000, enter your name, and pick a ready-made game under **Start from**. Tick **Sandbox** to try it alone with bots, then **Open a lobby**.
 
-### Run it in Docker
+1. **Teams**: board a line, press **Fill empty lines with bots**, then **Depart**. Bots drive any team made up only of bots.
+2. **Sandbox** menu (top right): set the clock to 60×, **Skip hiding**, **Play as** any player, or turn on God view.
+3. The left rail (a bottom bar on phones) holds **Ask** / **Answer**, **Cards**, **Team/Hide**, **Draw**, **Curses**, **Journal** and **Results**.
 
-Docker keeps the game process off the rest of this computer. The container runs as an unprivileged user, its root filesystem is read-only, and the only writable places are the game database and the map volume.
+### Ready-made games
+
+`hideseek/data/game_configs.json` holds the games on the home page: show rules, car day, Caltrain run, short walk and offline practice. To add your own, copy an entry and change its `settings`; any key from `default_settings` in `hideseek/rules/model.py` works, and `pytest tests/test_game_configs.py` checks that it opens and starts.
+
+### Docker
 
 ```bash
-python -m tools.docker_up
+python -m tools.docker_up            # stop with: docker compose down   (-v also deletes rebuilt maps)
 ```
 
-That copies `hideseek.db` and `.vapid.pem` into `.docker-data` the first time, then builds and starts the container. Guests open `http://<your-computer's-IP>:8000`. Map rebuilds, boundary uploads, and card-layer edits stay on this computer at http://127.0.0.1:8001. Port 8001 is published on localhost only.
+The container runs as an unprivileged user on a read-only filesystem; only the database (`.docker-data`, seeded from your `hideseek.db` the first time) and the map volume are writable. Guests use port 8000. Map edits work only at http://127.0.0.1:8001, which is published on localhost only: never expose it or point a tunnel at it.
 
-Docker hides each caller's address, so the usual localhost check cannot tell the host from a guest. The host port is what replaces that check. Do not publish 8001 on the network, and do not point a tunnel at it. A tunnel should target port 8000.
+## Playing with friends
 
-Stop it with `docker compose down`. The database stays in `.docker-data`. `docker compose down -v` also deletes rebuilt maps.
+Keep the host computer on and share the lobby code yourself; the board never shows it.
 
-### Maps included
+| Where they are | Address to share |
+| --- | --- |
+| Same Wi-Fi | `http://<your-computer's-IP>:8000` |
+| Your Tailscale network | Run `python -m tools.host_game`: it starts the server if needed and prints the phone address |
+| Anywhere | Run `cloudflared tunnel --url http://localhost:8000` and share the `https://` link. A quick tunnel allows 200 requests in flight, enough for 16 players |
+
+- **Live GPS and lock-screen alerts need HTTPS**, so use the tunnel (or `tailscale serve`, if your network allows it). Over plain HTTP, players drop pins on the map. Keep the app open on one phone per team: phones throttle location when the screen locks.
+- **Lock-screen alerts** (Game menu) work on iPhone and iPad (iOS 16.4+) only after **Share, Add to Home Screen**. The server never pushes to a player whose app is in front.
+- **Desktop window**: `cd desktop && npm install && npm start`. Its **Phone** menu copies the phone address.
+- Do not port-forward port 8000 or turn on Tailscale Funnel unless you mean to publish the game.
+
+### What guests can and can't do
+
+Guests can open a lobby, join with a code, and play. Only the host computer can rebuild maps, upload boundaries or edit card layers: tunnel guests and other websites open in the host's browser are refused. Creating and joining lobbies is rate-limited, guest uploads are capped at 256 KB, and Discord webhooks only accept Discord URLs. For bug reports, the lobby host can download the command log:
+
+```bash
+curl -H "X-Seat-Token: <host player token>" http://localhost:8000/api/lobbies/<code>/export
+```
+
+### Settings
+
+All optional environment variables, read in `hideseek/config.py`:
+
+| Variable | What it does |
+| --- | --- |
+| `HOST`, `PORT` | Listen address (default `0.0.0.0:8000`) |
+| `HIDESEEK_DB` | Database file (default `hideseek.db`) |
+| `HIDESEEK_ADMIN` | A secret that lets another computer edit maps, sent as `X-Hideseek-Admin` |
+| `HIDESEEK_ADMIN_PORT` | A second, host-only port (Docker sets it) |
+| `HIDESEEK_VAPID_KEY`, `HIDESEEK_VAPID_SUBJECT` | Web Push key file (default `.vapid.pem` beside the database; a new key invalidates every subscription) and `mailto:` contact |
+| `HIDESEEK_OVERPASS` | An OpenStreetMap mirror to try first |
+| `HIDESEEK_OSRM` | Road router for car and foot bots (empty turns it off) |
+| `HIDESEEK_ATP_ZIP` | An All the Places `output.zip` for the card maker |
+
+## Maps
 
 | Map | What it is |
 | --- | --- |
@@ -128,134 +168,47 @@ In the lobby, open **Map** and press **Build map** on *Silicon Valley (VTA, Calt
 
 Everything is frozen into `hideseek/maps/silicon_valley.json.xz` (+ `.gtfs.sqlite` for timetables) and becomes the default map. Add any other boundary set, such as city council districts, from a GeoJSON file on the lobby's Map page.
 
-### Play
-
-1. **Teams**: board a line, press **Fill empty lines with bots**, then **Depart**.
-2. **Sandbox** menu (top right): set the clock to 60×, **Skip hiding**, and **Play as** any player, or turn on God view.
-3. The left rail holds every category: **Ask** / **Answer**, **Cards**, **Team/Hide**, **Draw**, **Curses**, **Journal**, **Results**. On phones it becomes a bottom bar.
-
-Bots drive any team made up only of bots. A team with a human on it waits for the human.
-
-### Who can host and who can join
-
-The host computer has to stay on, with the game server listening on port 8000. Each player needs a browser, the address the host shares, a name, and the lobby code.
-
-An SJSU account is not required. Anyone on the same Wi-Fi can open `http://<your-computer's-IP>:8000`. The Tailscale address only works for devices already on this SJSU tailnet, so it is the remote path for people who can sign in to that network. It is not a public internet address.
-
-To let people outside SJSU play when they are not on the same Wi-Fi, use one of these:
-
-- Invite them to a Tailscale network you control, then share that Tailscale address.
-- Start an HTTPS tunnel, for example `cloudflared tunnel --url http://localhost:8000`, and share the `https://` link it prints. That link works for anyone who has it, and phones can use live GPS. Map rebuilds stay blocked for tunnel guests. A quick tunnel allows 200 requests in flight; 16 players fit, including one live connection each. Reload the game after a server update so the seat token is sent in the connection instead of the address.
-
-Do not port-forward port 8000, and do not turn on Tailscale Funnel, unless you mean to publish the game.
-
-### Playing with friends on the same network
-
-Others open `http://<your-computer's-IP>:8000` and join with the lobby code. Phones can drop pins by tapping the map (honor system).
-
-Share the lobby code yourself. The departures board does not publish codes, and a lobby id in the address bar cannot be used to join. Map rebuilds, boundary uploads, and card-layer edits only work from this computer (`http://127.0.0.1:8000`). Guests can create a lobby, join with a code, and play. Do not port-forward port 8000 to the public internet, and do not turn on Tailscale Funnel for this server. A Tailscale or same-Wi-Fi address is enough for friends. `/api/lobbies/<code>/export` needs the host's player token: `?token=...`.
-
-**Live GPS needs HTTPS on phones** (browsers only allow location on secure pages). The easiest route is a tunnel such as `cloudflared tunnel --url http://localhost:8000`, then share the https link it prints. Keep the app open on one phone per team: phones throttle location when the screen locks.
-
-### Playing from a phone over Tailscale
-
-The game server listens on port 8000. A phone on the same Tailscale network can open the computer's Tailscale address. Start or reuse the server and print that address with:
-
-```bash
-python -m tools.host_game
-```
-
-Then, on the phone, connect Tailscale and open the printed `http://100.x.x.x:8000` address. The desktop window does the same thing:
-
-```bash
-cd desktop && npm install && npm start
-```
-
-Use **Phone** in the menu to copy the address. Electron runs on this computer. The phone uses Safari or Chrome.
-
-This SJSU tailnet has MagicDNS and Tailscale Serve turned off, so the phone address is plain HTTP. Pins and the rest of the game work. Live GPS and lock-screen alerts still need HTTPS, which the tailnet admin has to enable before `tailscale serve` can publish an `https://….ts.net` address.
-
-### Alerts and lock-screen notifications
-
-With the app in front, new questions, answers, curses and deadlines play a tone and vibrate (Game menu, **Sound and alerts**). When it is in the background, the tab title counts what you missed. **Lock-screen alerts** (Game menu) adds Web Push for when the app is closed or the phone is locked. It needs HTTPS (the tunnel above). On iPhone and iPad (iOS 16.4 or later) it only works after **Share, Add to Home Screen**, opening the game from that icon. The server never pushes to a player whose app is in front. The signing key is created on first start as `.vapid.pem` next to the database. Keep it: a new key invalidates every subscription. Set `HIDESEEK_VAPID_KEY` to move it, and `HIDESEEK_VAPID_SUBJECT` to a `mailto:` contact.
-
-## What's in the box
-
-| Area | Status |
-| --- | --- |
-| Lobbies | Multiple concurrent lobbies, join codes, team draft, host settings, per-team approval of a settings+map+deck hash, ready check |
-| Presets | Coalition (shared hunt), Shared pressure (one hider hand vs rival hunts), Three hunts (separate decks per seeker team) |
-| Units | US or metric value sets (¼ mi vs 500 m radars and zones), per lobby |
-| Map | Frozen snapshot is the only authority. Silicon Valley preset (OpenStreetMap, built on first run), demo city "Testville", any city via `tools/build_map.py` |
-| Questions | Matching, measuring, radar (incl. custom), thermometer, tentacles, photo, by game size; repeat pricing; one open question per lock scope; overdue pause |
-| Auto-answers | Computed from the frozen map and the hider's position; hider confirms or overrides (overrides are logged for audit) |
-| Travel modes | Rail transit (the show), rail + bus (bus stops are stations), car and on foot (zone centred anywhere, station questions dropped) |
-| Timetables | Separate page (lobby and in-game "Times"): departure board per station, stop list with first/last/frequency per line, any date |
-| Boundary sets | County, city, neighbourhood, congressional, state senate, state assembly, plus uploaded GeoJSON; preview each on the map and choose which are in play (each adds matching + border-measuring questions) |
-| Base maps | Atlas streets (recoloured vector tiles), standard OpenStreetMap tiles, or plain paper; each player picks |
-| Previews | Pick any question and preview it from your spot or any point you tap: the map shows what each answer would leave, with zone counts |
-| Drawing | Pin (with label), route, area, circle, sketch, measure, erase; shared with your team; any drawn area can be ruled out of your search |
-| Carving | Radar, thermometer, matching (Voronoi / districts / lines), measuring, tentacles; hatched "terra incognita" on the map |
-| Deck | 55 time bonuses, 21 powerups, 24 curses; profiles (budget, accessible, no tracking, urban core, winter); partial Expansion 1; curses the map can't support (Bridge Troll with no bridges, Water Weight with no water) are removed automatically |
-| Powerups | Veto, randomize, duplicate, discard/draw, draw/expand, move |
-| Curses | Casting costs enforced (discards, dice rolls, seeker distance in live mode, honor confirmation), blocking rule, timers, proof and accept |
-| Location | Honor (pins) or live (browser GPS); live mode auto-detects the end game |
-| Commit-reveal | Hider's station is hashed at the end of hiding and revealed after the round |
-| Persistence | SQLite command log; lobbies are rebuilt by replay on restart; position updates that change nothing else keep one row per player (the log is ~20x smaller, and older logs compact on the next start); `/api/lobbies/<code>/export?token=<host token>` for bug reports |
-| Notifications | In-app tones, vibration and an unread count; installable app (manifest + service worker) with Web Push for asks, curses and deadlines, sent only to players whose app is not in front |
-| Discord | Webhooks: public announcements + one private feed per team (set in lobby → Discord webhooks) |
-| Testing | Sandbox clock (1–120×), seat switching, god view, simulated teams, headless balance runs, 16 tests |
-
 ## Commands
 
 ```bash
-pytest                                                   # 71 tests: engine, carving, replay, real maps (San José, Caltrain), elevation, card maker
-python -m tools.simulate --preset three_hunts --games 20 # balance run, all bots
-python -m tools.make_testville                           # regenerate the demo map
-python -m tools.render_brand                             # README art from docs/brand/*.svg (needs rsvg-convert, fonttools, web/node_modules)
-python -m tools.check_data                               # data freshness: snapshot age, when each timetable runs out
-ruff check hideseek tools tests                          # lint (config in ruff.toml; `pre-commit install` runs it on commit)
+pytest                                                                   # engine, carving, replay, real maps, server
+ruff check hideseek tools tests                                          # lint (`pre-commit install` runs it on commit)
+python -m tools.playtest --help                                          # recorded bot games and balance runs
+python -m tools.bench                                                    # how long previews and advice take
+python -m tools.check_data                                               # when each timetable runs out
+python -m tools.make_testville                                           # regenerate the demo map
+python -m tools.render_brand                                             # README art (needs rsvg-convert, web/node_modules)
+cd web && npm install && npm run dev                                     # hot reload on :5173, proxies to :8000
+npm test && npm run build                                                # writes web/dist; commit it
 
-# Build maps from OpenStreetMap (needs internet; review the output)
-python -m tools.build_map silicon_valley
+# Any city from OpenStreetMap (needs internet; review the output)
 python -m tools.build_map --id lowerman --name "Lower Manhattan" \
   --bbox 40.700,-74.020,40.735,-73.970 --modes subway --networks "NYC Subway" --admin-levels 10 --admin-label neighbourhood
 ```
 
-Web app development (hot reload, proxies to the Python server on :8000):
-
-```bash
-cd web && npm install && npm run dev      # http://localhost:5173
-npm run build                             # writes web/dist, served by python -m hideseek
-```
+CI runs the lint, tests and web build on every pull request, checks that `web/dist` is current, and starts the Docker sandbox. A weekly job warns 21 days before a map's timetable ends.
 
 ## Layout
 
 ```
-hideseek/engine.py        rules engine: Game (setup, command dispatch, shared helpers), built from hideseek/rules/
-hideseek/rules/           Game's parts: rounds and tick, positions, questions, powerups, curses, carving, previews; model.py holds settings and records
-hideseek/geo.py           frozen snapshot, auto-answers, carving geometry, previews (shapely)
-hideseek/osm_build.py     map builder: GTFS + OpenStreetMap + TIGERweb → frozen snapshot (presets incl. silicon_valley)
-hideseek/gtfs.py          GTFS import and timetable queries
+hideseek/config.py        every environment setting
+hideseek/access.py        who may call what: host check, rate limits, upload caps
+hideseek/server.py        lobby routes, WebSocket, web app
+hideseek/map_api.py       map, timetable and card-layer routes
+hideseek/hub.py           lobbies in memory: clock, replay at start, game loop, per-player pushes
+hideseek/engine.py        the rules engine, built from the parts in hideseek/rules/
 hideseek/views.py         what each player is allowed to see
+hideseek/geo.py           frozen snapshot, auto-answers, carving geometry
 hideseek/sim.py           simulated teams
-hideseek/hub.py           lobbies in memory: virtual clock, replay at start, the game loop, per-player view pushes
-hideseek/server.py        FastAPI routes + WebSocket endpoint
-hideseek/discord_notify.py  Discord webhooks
-hideseek/webpush.py       Web Push: VAPID signing, payload encryption, who gets notified
-hideseek/data/            question catalog, card definitions, deck builder
-hideseek/maps/            frozen map snapshots (<id>.json.xz), timetables (<id>.gtfs.sqlite), elevation (<id>.elev.npz)
-tools/                  map builders, balance runner, artwork renderer
-web/                    React + MapLibre app (theme in web/src/styles.css; game screen in Game.tsx + src/game/, its navigation state in src/screen.ts)
-docs/brand/             artwork sources (SVG); rendered PNGs and screenshots live in docs/images/
+hideseek/osm_build.py     map builder: GTFS + OpenStreetMap + TIGERweb (gtfs.py holds the timetables)
+hideseek/poi/             card maker: place sources, merging, rating
+hideseek/data/            questions, cards, ready-made games
+hideseek/maps/            <id>.json.xz snapshot, <id>.gtfs.sqlite.xz timetables, <id>.elev.npz elevation
+tools/                    map builders, playtests, hosting helpers
+web/src/                  React + MapLibre app (game screen: Game.tsx and game/)
 ```
 
-## Automation
-
-- **CI** (`.github/workflows/ci.yml`, every push and pull request): lint, the fast tests, the real-map carving tests, a server smoke test against `/api/health`, and a web type-check and build that fails if the committed `web/dist` is stale.
-- **Data freshness** (`.github/workflows/data.yml`, Mondays): `tools/check_data.py` fails when a map's timetable ends within 21 days, so an expiring GTFS feed shows up before departure boards go empty.
-- **Updates**: Dependabot opens grouped weekly pull requests for Python and web dependencies.
-- **Storage**: map snapshots are xz-compressed JSON (the San José snapshot is 0.5 MB instead of 13 MB); timetables store each trip once (6 MB instead of 36 MB, upgraded in place on first open); the server ticks unwatched games every 15 s instead of every second and saves all clocks in one transaction.
+Games are a SQLite command log, replayed on restart. The frozen map is the only authority: answers are computed from it, and a hider's override is logged. The hider's station is hashed when hiding ends and revealed after the round.
 
 ## How carving is tested
 

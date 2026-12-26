@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { storedText, storeText } from "./util";
 
 export type AlertLevel = "urgent" | "gentle";
 type LogEntry = { t: number; text: string; kind: string; vis: string | string[]; data?: any };
@@ -42,12 +43,27 @@ function markOf(log: LogEntry[]) {
   return { t, n: log.filter((e) => e.t === t).length };
 }
 
+/** Calls `onFresh` with the log lines that arrived since the last view. Lines already there when the
+ *  game opens, or when the sandbox host takes another seat, are not news. */
+export function useFreshLines(view: any, onFresh: (lines: LogEntry[]) => void, deps: unknown[]) {
+  const mark = useRef<{ seat: string; t: number; n: number } | null>(null);
+  useEffect(() => {
+    if (!view) return;
+    const log: LogEntry[] = view.log || [];
+    const seat = `${view.id}:${view.me?.id ?? ""}`;
+    const last = mark.current;
+    mark.current = { seat, ...markOf(log) };
+    const fresh = last?.seat === seat ? freshEntries(log, last) : [];
+    if (fresh.length) onFresh(fresh);
+  }, deps);
+}
+
 export function alertsEnabled(): boolean {
-  try { return localStorage.getItem(PREF_KEY) !== "off"; } catch { return true; }
+  return storedText(PREF_KEY) !== "off";
 }
 
 export function setAlertsEnabled(on: boolean) {
-  try { localStorage.setItem(PREF_KEY, on ? "on" : "off"); } catch { /* private mode */ }
+  storeText(PREF_KEY, on ? "on" : "off");
   if (on) {
     unlockAudio();
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
@@ -89,7 +105,6 @@ function systemNotify(text: string) {
  * this player. Lines already in the log when the game opens never alert.
  */
 export function useAlerts(view: any, role: Role, banner: (text: string) => void) {
-  const mark = useRef<{ seat: string; t: number; n: number } | null>(null);
   const unread = useRef(0);
 
   useEffect(() => {
@@ -110,17 +125,7 @@ export function useAlerts(view: any, role: Role, banner: (text: string) => void)
     };
   }, []);
 
-  useEffect(() => {
-    const log: LogEntry[] = view?.log || [];
-    if (!view) return;
-    // another lobby, or the sandbox host taking another seat, shows other lines: not news
-    const seat = `${view.id}:${view.me?.id ?? ""}`;
-    if (!mark.current || mark.current.seat !== seat) {
-      mark.current = { seat, ...markOf(log) };
-      return;
-    }
-    const fresh = freshEntries(log, mark.current);
-    mark.current = { seat, ...markOf(log) };
+  useFreshLines(view, (fresh) => {
     const hits = fresh.map((e) => ({ e, level: classify(e, role) })).filter((x) => x.level);
     if (!hits.length || !alertsEnabled()) return;
     const level: AlertLevel = hits.some((x) => x.level === "urgent") ? "urgent" : "gentle";

@@ -138,19 +138,18 @@ def card_defs(packs: list[str], edits: dict | None = None, custom: list | None =
     return defs
 
 
+def _whole(n, lo: int, hi: int, message: str) -> int:
+    """`n` as an int between lo and hi, or a ValueError the lobby shows the host."""
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or not lo <= n <= hi or int(n) != n:
+        raise ValueError(message)
+    return int(n)
+
+
 def _minutes(value) -> dict:
+    sizes = ("small", "medium", "large")
     if isinstance(value, dict):
-        out = {}
-        for k in ("small", "medium", "large"):
-            n = value.get(k)
-            if isinstance(n, bool) or not isinstance(n, (int, float)) or int(n) != n or not 1 <= int(n) <= 180:
-                raise ValueError("Time bonus minutes must be 1–180 for small, medium and large")
-            out[k] = int(n)
-        return out
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or not 1 <= int(value) <= 180:
-        raise ValueError("Time bonus minutes must be 1–180")
-    n = int(value)
-    return {"small": n, "medium": n, "large": n}
+        return {k: _whole(value.get(k), 1, 180, "Time bonus minutes must be 1–180 for small, medium and large") for k in sizes}
+    return dict.fromkeys(sizes, _whole(value, 1, 180, "Time bonus minutes must be 1–180"))
 
 
 def _cost(value) -> dict:
@@ -165,10 +164,7 @@ def _cost(value) -> dict:
             raise ValueError("Honor costs need a short description")
         return {"kind": "honor", "text": text}
     if kind == "discard":
-        n = value.get("n", 1)
-        if isinstance(n, bool) or not isinstance(n, (int, float)) or int(n) != n or not 1 <= int(n) <= 6:
-            raise ValueError("Discard costs must be 1–6 cards")
-        return {"kind": "discard", "n": int(n)}
+        return {"kind": "discard", "n": _whole(value.get("n", 1), 1, 6, "Discard costs must be 1–6 cards")}
     raise ValueError("Custom costs are none, an honor confirmation, or discarding cards")
 
 
@@ -223,10 +219,8 @@ def clean_custom_cards(raw) -> list:
         name = str(c.get("name") or "").strip()[:80]
         if not name:
             raise ValueError("Custom cards need a name")
-        count = c.get("count", 1)
-        if isinstance(count, bool) or not isinstance(count, (int, float)) or int(count) != count or not 0 <= int(count) <= 20:
-            raise ValueError("Custom card counts are 0–20")
-        item = {"id": cid, "type": kind, "name": name, "count": int(count)}
+        item = {"id": cid, "type": kind, "name": name,
+                "count": _whole(c.get("count", 1), 0, 20, "Custom card counts are 0–20")}
         if kind == "time_bonus":
             item["minutes"] = _minutes(c.get("minutes", 5))
         else:
@@ -241,12 +235,8 @@ def clean_custom_cards(raw) -> list:
                 raise ValueError("A curse blocks questions, transit, both, or nothing")
             item["blocks"] = blocks
             dur = c.get("duration_min")
-            if dur in (None, "", 0):
-                item["duration_min"] = None
-            elif isinstance(dur, bool) or not isinstance(dur, (int, float)) or int(dur) != dur or not 1 <= int(dur) <= 240:
-                raise ValueError("Curse duration is 1–240 minutes, or blank")
-            else:
-                item["duration_min"] = int(dur)
+            item["duration_min"] = (None if dur in (None, "", 0) else
+                                    _whole(dur, 1, 240, "Curse duration is 1–240 minutes, or blank"))
         out.append(item)
     return out
 
@@ -260,9 +250,7 @@ def clean_deck_counts(raw) -> dict | None:
     for cid, n in raw.items():
         if not isinstance(cid, str) or len(cid) > 40:
             raise ValueError("Bad card id in the deck")
-        if isinstance(n, bool) or not isinstance(n, (int, float)) or int(n) != n or not 0 <= int(n) <= 40:
-            raise ValueError(f"Count for {cid} must be 0–40")
-        out[cid] = int(n)
+        out[cid] = _whole(n, 0, 40, f"Count for {cid} must be 0–40")
     return out or None
 
 
@@ -282,16 +270,8 @@ def _apply_edits(defs: dict, edits: dict | None) -> None:
 
 def _apply_custom(defs: dict, custom: list | None) -> None:
     for c in custom or []:
-        cid = c["id"]
-        if c["type"] == "time_bonus":
-            defs[cid] = {"type": "time_bonus", "tier": "custom", "count": c["count"], "minutes": c["minutes"],
-                         "name": c["name"], "custom": True}
-        elif c["type"] == "powerup":
-            defs[cid] = {"type": "powerup", "count": c["count"], "name": c["name"], "text": c["text"], "custom": True}
-        else:
-            defs[cid] = {"type": "curse", "count": c["count"], "name": c["name"], "text": c["text"], "cost": c["cost"],
-                         "blocks": c.get("blocks"), "duration_min": c.get("duration_min"), "tags": [],
-                         "cost_verified": False, "custom": True}
+        extra = {"time_bonus": {"tier": "custom"}, "curse": {"tags": [], "cost_verified": False}}.get(c["type"], {})
+        defs[c["id"]] = {**{k: v for k, v in c.items() if k != "id"}, **extra, "custom": True}
 
 
 def build_deck(packs: list[str], profiles: list[str], ratio: dict | None = None,

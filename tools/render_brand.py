@@ -9,6 +9,7 @@ private fontconfig, so no fonts need installing system-wide. Needs `npm install`
 from __future__ import annotations
 
 import base64
+import io
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 BRAND = ROOT / "docs" / "brand"
@@ -36,7 +38,7 @@ FAMILY_NAME_IDS = (1, 16)   # legacy + typographic family; some fontsource build
 
 # (source svg, output png, output width); height follows the viewBox
 RENDERS = [
-    (BRAND / "banner.svg", IMAGES / "banner.png", 2400),
+    (BRAND / "banner.svg", IMAGES / "banner.webp", 2400),
     (BRAND / "social.svg", IMAGES / "social-preview.png", 1280),
     (IMAGES / "logo.svg", IMAGES / "logo.png", 512),
 ]
@@ -77,8 +79,9 @@ def main():
     # on macOS pango defaults to CoreText, which ignores FONTCONFIG_FILE
     env = {**os.environ, "FONTCONFIG_FILE": str(prepare_fonts()), "PANGOCAIRO_BACKEND": "fontconfig"}
     for src, out, width in RENDERS:
-        subprocess.run(["rsvg-convert", "--width", str(width), "--keep-aspect-ratio", "-o", str(out)],
-                       input=inline_images(src).encode(), env=env, check=True)
+        png = subprocess.run(["rsvg-convert", "--width", str(width), "--keep-aspect-ratio"],
+                             input=inline_images(src).encode(), env=env, check=True, capture_output=True).stdout
+        Image.open(io.BytesIO(png)).save(out, quality=84)
         print(f"wrote {out.relative_to(ROOT)}")
 
 

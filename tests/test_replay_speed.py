@@ -28,7 +28,7 @@ def test_speed_change_replays_with_the_same_answer_deadlines(tmp_path):
     lobby = _seeking_lobby(store)
     g, host = lobby.game, lobby.game.host_id
     lobby.set_speed(30)
-    store.save_clock(g.id, lobby.clock.now(), 30)
+    store.save_clocks([(g.id, lobby.clock.now(), 30)])
     now = lobby.clock.now()
     lobby.execute(host, {"type": "admin_skip"}, now + 1)
     st = next(iter(g.snap.stations.values()))

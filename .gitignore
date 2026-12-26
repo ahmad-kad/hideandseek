@@ -19,6 +19,8 @@ hideseek.db-*
 # Map builds: Silicon Valley is built on each machine; rebuilds keep the old snapshot as .bak
 hideseek/maps/silicon_valley.*
 hideseek/maps/*.bak
+# unpacked from the shipped .gtfs.sqlite.xz on first use
+hideseek/maps/*.gtfs.sqlite
 hideseek/maps/*.tmp
 
 # Web: dependencies and dev caches (web/dist stays tracked so the server runs without Node)

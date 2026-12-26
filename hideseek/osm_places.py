@@ -22,7 +22,7 @@ from typing import Callable
 import shapely
 from shapely.geometry import Point, Polygon, mapping, shape
 
-from .osm_build import INFRA_LINE_QUERIES, POI_QUERIES, _relations_to_polys, fetch_tiled
+from .osm_build import INFRA_LINE_QUERIES, POI_QUERIES, fetch_tiled, neighbourhood_polys
 from .poi.sources import from_overpass
 
 Fetch = Callable[[str], dict]
@@ -191,13 +191,7 @@ def add_places(raw: dict, fetch: Fetch, log: Callable[[str], None] = print, laye
     # neighbourhoods
     if not layers or "neighbourhood" in layers:
         bb = _bb(_bbox(bounds, 0))
-        data = fetch(f'[out:json][timeout:240];(rel["place"~"^(neighbourhood|suburb|quarter)$"]{bb};'
-                     f'way["place"~"^(neighbourhood|suburb|quarter)$"]{bb};);out geom;')
-        polys = _relations_to_polys(data)
-        for el in data.get("elements", []):
-            g = el.get("geometry") or []
-            if el["type"] == "way" and len(g) >= 4 and g[0] == g[-1]:
-                polys.append((f"w{el['id']}", el.get("tags", {}).get("name", "?"), Polygon([(p["lon"], p["lat"]) for p in g])))
+        polys = neighbourhood_polys(fetch, bb)
         bnd_ll = snap.proj.to_ll(snap.boundary)
         regs, seen = [], set()
         for rid, name, poly in polys:

@@ -166,8 +166,9 @@ def _ensure_elevation(data: dict) -> None:
 def _copy_departures(lines: list[dict]) -> None:
     """Palo Alto and California Avenue already have rows in the Caltrain timetable db."""
     ct_path, sj_path = MAPS_DIR / "caltrain.gtfs.sqlite", MAPS_DIR / "san_jose.gtfs.sqlite"
-    gtfs.upgrade(ct_path)
-    gtfs.upgrade(sj_path)
+    for path in (ct_path, sj_path):
+        gtfs.unpack(path)
+        gtfs.upgrade(path)
     ct = sqlite3.connect(ct_path)
     sj = sqlite3.connect(sj_path)
     have = {r[0] for r in sj.execute("SELECT service_id FROM services")}
@@ -201,6 +202,7 @@ def _copy_departures(lines: list[dict]) -> None:
     sj.commit()
     sj.close()
     ct.close()
+    gtfs.pack(sj_path)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,6 @@ MI = 1609.344
 FT = 0.3048
 
 SIZES = ("small", "medium", "large")
-UNIT_SYSTEMS = ("us", "metric")
 
 # NOTE: US radar/thermometer values are from memory of the US cards; verify.
 VALUE_SETS: dict[str, dict] = {

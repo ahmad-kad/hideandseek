@@ -98,9 +98,7 @@ class PositionsMixin:
                 if d > self.zone_radius():
                     raise GameError("Be inside the zone you commit to")
             self._commit(r, None, now, point=[float(pt[0]), float(pt[1])])
-            if r.move_until is not None:
-                self._end_move(r, now)
-            return
+            return self._settle_move(r, now)
         sid = cmd.get("station")
         if sid not in snap.stations:
             raise GameError("Not an in-play station")
@@ -112,8 +110,20 @@ class PositionsMixin:
                 raise GameError(f"You are {fmt(d, self.settings['units'])} from that station; "
                                 f"get within {fmt(self.zone_radius(), self.settings['units'])}")
         self._commit(r, sid, now)
+        self._settle_move(r, now)
+
+    def _settle_move(self, r: Round, now: float):
         if r.move_until is not None:
             self._end_move(r, now)
+
+    def _freeze_hider(self, r: Round, now: float):
+        """The end game starts: answers now come from the spot the hider is standing on."""
+        r.endgame_t = now
+        r.hider_spot = list(r.hider_pos) if r.hider_pos else None
+
+    def _end_if_settled(self, r: Round, now: float):
+        if r.state != "over" and all(m.end_t is not None for m in r.matchups.values()):
+            self._end_round(r, now)
 
     def cmd_enter_zone(self, pid, cmd, now):
         r = self._round_playing()
@@ -137,8 +147,7 @@ class PositionsMixin:
     def _enter_endgame(self, r: Round, team: str, now: float, auto: bool = False):
         if r.endgame_t is not None:
             return
-        r.endgame_t = now
-        r.hider_spot = list(r.hider_pos) if r.hider_pos else None
+        self._freeze_hider(r, now)
         self.emit(now, f"END GAME: {self.teams[team]['name']} entered the hiding zone"
                   f"{' (detected)' if auto else ''}. Hider, freeze at your spot.", kind="endgame")
 
@@ -150,25 +159,21 @@ class PositionsMixin:
         t = self.team_of(pid)
         if t == r.hider and cmd.get("team") is not None:
             self._mark_found(r, r.matchups[self._hunting_team(r, cmd["team"])], now)
-            if all(m.end_t is not None for m in r.matchups.values()):
-                self._end_round(r, now)
-            return
+            return self._end_if_settled(r, now)
         if t == r.hider:
             for m in r.matchups.values():
                 if m.end_t is None:
                     m.end_t = now
                     m.found = True
             if r.endgame_t is None:
-                r.endgame_t = now
-                r.hider_spot = list(r.hider_pos) if r.hider_pos else None
+                self._freeze_hider(r, now)
             self.emit(now, f"{self.teams[t]['name']} called it. The round is over.", kind="found")
             self._end_round(r, now)
             return
         if t not in r.matchups:
             raise GameError("Only someone in this round can call it")
         self.cmd_found(pid, cmd, now)
-        if all(m.end_t is not None for m in r.matchups.values()) and r.state != "over":
-            self._end_round(r, now)
+        self._end_if_settled(r, now)
 
     def cmd_end_game(self, pid, cmd, now):
         self._require_host(pid)
@@ -187,11 +192,7 @@ class PositionsMixin:
             self.emit(now, "The host ended the game.", kind="game_end")
 
     def cmd_found(self, pid, cmd, now):
-        r, m = self._require_seeker(pid)
-        if r.state != "seeking":
-            raise GameError("Seeking hasn't started")
-        if m.end_t is not None:
-            raise GameError("Your hunt is already over")
+        r, m = self._require_hunting(pid)
         self._mark_found(r, m, now)
 
     def _mark_found(self, r: Round, m, now: float):

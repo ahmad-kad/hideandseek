@@ -6,15 +6,19 @@ from hideseek.units import MI, fmt, parse
 from hideseek.views import view_for
 
 
+def start_with_bots(g):
+    """One bot per team, the host watching."""
+    for cmd in ({"type": "add_bots", "per_team": 1}, {"type": "join_team", "team": None}, {"type": "start"}):
+        g.handle(g.host_id, cmd, 0)
+
+
 def new_game(preset="coalition", units="us", bots=True, seed=3, **settings):
     settings.setdefault("map_id", "testville")
     settings.setdefault("travel_mode", "transit")  # these tests cover station play; the lobby default is car
     g = Game("abcdef12", "t", "Host", sandbox=True, seed=seed)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"preset": preset, "units": units, **settings}}, 0)
     if bots:
-        g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-        g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-        g.handle(g.host_id, {"type": "start"}, 0)
+        start_with_bots(g)
     return g
 
 
@@ -372,9 +376,7 @@ def test_admin_layer_selection_and_extra_questions():
 def _late_hider(rules):
     g = Game("abcdef12", "t", "Host", sandbox=True, seed=3, rules=rules)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"preset": "coalition", "map_id": "testville", "travel_mode": "transit"}}, 0)
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    start_with_bots(g)
     r, snap = g.round, g.snap
     start = snap.pt(*r.hider_pos)
     far = max(snap.stations, key=lambda s: snap.station_pt[s].distance(start))

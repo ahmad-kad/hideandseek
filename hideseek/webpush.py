@@ -22,9 +22,10 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from .config import VAPID_KEY, VAPID_SUBJECT
+
 log = logging.getLogger("hideseek.push")
 
-VAPID_SUBJECT = os.environ.get("HIDESEEK_VAPID_SUBJECT", "mailto:hideseek@localhost")
 VAPID_TTL_S = 12 * 3600
 PUSH_TTL_S = 15 * 60         # a question older than this is stale news; let the push service drop it
 RECORD_SIZE = 4096
@@ -153,7 +154,7 @@ class PushNotifier:
 
     def __init__(self, store, key_path: Path | None = None, client: httpx.AsyncClient | None = None):
         self.store = store
-        self.vapid = Vapid(key_path or Path(os.environ.get("HIDESEEK_VAPID_KEY") or Path(store.path).with_name(".vapid.pem")))
+        self.vapid = Vapid(key_path or Path(VAPID_KEY or Path(store.path).with_name(".vapid.pem")))
         self.client = client
         self.sent_upto: dict[str, int] = {}
         self.subs: dict[str, dict[str, dict]] = {}       # lobby -> endpoint -> {pid, p256dh, auth}

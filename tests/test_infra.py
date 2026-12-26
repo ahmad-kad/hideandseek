@@ -57,7 +57,7 @@ def test_closer_constraint_is_a_band_around_the_line():
 
 def test_catalog_offers_infra_only_when_enabled():
     snap, _, _ = _snap_with_freeway()
-    layers = snap.layers_summary()
+    layers = snap.layers_summary
     assert layers["infra_lines"] == {"freeway": 1}
     off = {q["id"] for q in build_catalog("small", "us", layers)}
     on = {q["id"]: q for q in build_catalog("small", "us", layers, infra=True)}

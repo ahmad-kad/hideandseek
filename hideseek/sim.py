@@ -8,7 +8,6 @@ walking around and looking), so end games are short but realistic in shape.
 from __future__ import annotations
 
 import math
-import os
 import random
 import time
 
@@ -16,15 +15,14 @@ import httpx
 import shapely.geometry as sg
 from shapely.geometry import Point
 
+from .config import OSRM_URL
 from .engine import TRAVEL_MODES, Game, GameError
 
-TRANSIT_MPS = 30_000 / 3600     # 30 km/h door to door incl. waits
 WALK_MPS = 4_500 / 3600
 SEARCH_MPS = 1_500 / 3600
 REACH_MARGIN = 0.8              # share of the hiding period's straight-line reach a hider bot plans on
 VIA_STEP_M = 60.0               # road vertices closer together than this aren't worth a trail point
 VIA_MAX_PER_TICK = 40           # bounds the commands one sped-up tick can log
-OSRM_URL = os.environ.get("HIDESEEK_OSRM", "https://router.project-osrm.org")
 _ROUTE_CACHE: dict[tuple[str, float, float, float, float], tuple[list[list[float]], list[float] | None] | None] = {}
 _OSRM_BACKOFF_UNTIL = 0.0
 
@@ -49,14 +47,12 @@ def fetch_road_route(
                       headers={"User-Agent": "hide-seek-atlas/0.4"}, timeout=3.0)
         r.raise_for_status()
         routes = r.json().get("routes") or []
-        if not routes:
-            _ROUTE_CACHE[key] = None
-            return None
-        coords = routes[0]["geometry"]["coordinates"]
-        pts = [[float(c[0]), float(c[1])] for c in coords] if coords and len(coords) >= 2 else None
-        raw_durs = (routes[0].get("legs") or [{}])[0].get("annotation", {}).get("duration")
-        durs = [max(0.0, float(x)) for x in raw_durs] if pts and raw_durs and len(raw_durs) == len(pts) - 1 else None
-        res = (pts, durs) if pts else None
+        coords = routes[0]["geometry"]["coordinates"] if routes else []
+        res = None
+        if len(coords) >= 2:
+            raw_durs = (routes[0].get("legs") or [{}])[0].get("annotation", {}).get("duration") or []
+            durs = [max(0.0, float(x)) for x in raw_durs] if len(raw_durs) == len(coords) - 1 else None
+            res = ([[float(c[0]), float(c[1])] for c in coords], durs)
         if len(_ROUTE_CACHE) > 512:
             _ROUTE_CACHE.clear()
         _ROUTE_CACHE[key] = res

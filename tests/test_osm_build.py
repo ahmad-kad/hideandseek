@@ -57,7 +57,7 @@ def test_build_from_synthetic_overpass():
     assert snap["admin_meta"]["congressional"]["count"] == 2
     from hideseek.geo import Snapshot
     s = Snapshot(snap)
-    assert s.layers_summary()["stations"] == 3
+    assert s.layers_summary["stations"] == 3
 
 
 def test_build_with_gtfs_feeds():

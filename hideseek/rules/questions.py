@@ -20,11 +20,7 @@ class QuestionsMixin:
         self.emit(now, f"{self.teams[m.team]['name']} started a thermometer.", vis=["hider", m.team], kind="question")
 
     def cmd_ask(self, pid, cmd, now):
-        r, m = self._require_seeker(pid)
-        if r.state != "seeking":
-            raise GameError("Seeking hasn't started")
-        if m.end_t is not None:
-            raise GameError("Your hunt is over")
+        r, m = self._require_hunting(pid)
         gp = self._global_pause(r)
         if gp:
             raise GameError(f"Game paused ({gp})")
@@ -130,12 +126,9 @@ class QuestionsMixin:
                                              "extra": a["extra"], "ask": a["id"]})
             self._region_cache.pop(a["carve_key"], None)
         who = self.teams[a["team"]]["name"]
-        if auto:
-            self.emit(now, f"The clock ran out. The map answered {who}: {a['answer']['label']}. No reward.",
-                      vis=self._ask_vis(a), kind="answer", data={"ask": a["id"], "auto": True})
-        else:
-            self.emit(now, f"Answer to {who}: {a['answer']['label']}", vis=self._ask_vis(a),
-                      kind="answer", data={"ask": a["id"]})
+        said = a["answer"]["label"]
+        self.emit(now, f"The clock ran out. The map answered {who}: {said}. No reward." if auto else f"Answer to {who}: {said}",
+                  vis=self._ask_vis(a), kind="answer", data={"ask": a["id"], **({"auto": True} if auto else {})})
         if not a.get("overdue"):
             self._reward(r, a)
 
@@ -193,9 +186,7 @@ class QuestionsMixin:
     def cmd_keep(self, pid, cmd, now):
         r = self._require_hider(pid)
         hand = self._find_pending_hand(r, cmd.get("draw"))
-        pend = next((p for p in hand.pending if p["id"] == cmd.get("draw")), None)
-        if not pend:
-            raise GameError("No such draw")
+        pend = next(p for p in hand.pending if p["id"] == cmd.get("draw"))
         keep_ids = list(cmd.get("uids", []))
         if len(keep_ids) > pend["keep"] or len(keep_ids) != len(set(keep_ids)) or not set(keep_ids) <= {c["uid"] for c in pend["cards"]}:
             raise GameError(f"Keep at most {pend['keep']}")

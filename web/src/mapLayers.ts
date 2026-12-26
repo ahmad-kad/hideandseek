@@ -9,7 +9,6 @@ export const INK = "#1e2a3a";
 export const PAPER = "#e9eff5";
 export const SEA = "#a9c6dc";
 export const POSSIBLE = "#1f6f8f";
-export const RULED_OUT_WASH = "#e6e9ee";
 export const OVERLAY_OPACITY = 0.7;
 export const DENSITY_LAYERS = ["density-fill", "density-line", "density-hover"];
 /** Matches no feature: the resting filter for hover-outline layers. */

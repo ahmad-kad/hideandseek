@@ -117,7 +117,7 @@ def view_for(game: Game, pid: str | None, now: float, god: bool = False) -> dict
                   for t in TEAM_SLOTS[: s["teams"]]],
         "spectators": [{"id": p.id, "name": p.name} for p in game.players.values() if not p.team],
         "map": {"id": snap.id, "name": snap.name, "hash": snap.hash, "suggested_size": snap.suggest_size(),
-                "summary": snap.layers_summary()},
+                "summary": snap.layers_summary},
         "zone_radius": game.zone_radius(),
         "free_anchor": game.free_anchor,
         "zone_radius_label": fmt(game.zone_radius(), s["units"]),
@@ -129,10 +129,8 @@ def view_for(game: Game, pid: str | None, now: float, god: bool = False) -> dict
     }
     r = game.round
     if game.phase == "lobby":
-        from .data.cards import build_deck, card_defs
-        _, rep = build_deck(s["packs"], s["profiles"], map_features=snap.features(), counts=s.get("deck_counts") or None,
-                            edits=s.get("card_edits") or None, custom=s.get("custom_cards") or None)
-        defs = card_defs(s["packs"], s.get("card_edits") or None, s.get("custom_cards") or None)
+        _, rep = game.make_deck()
+        defs = game.defs()
         out["deck_report"] = {k: rep[k] for k in ("removed", "doubled", "warnings", "composition", "size")}
         out["deck_cards"] = [{
             "id": k, "type": d["type"], "name": d["name"], "text": d.get("text", ""),

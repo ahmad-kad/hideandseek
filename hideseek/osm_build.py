@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import random
 import re
-import sys
 import time
 from typing import Callable
 
@@ -20,6 +18,7 @@ import httpx
 from shapely.geometry import LineString, Point, Polygon, box, mapping, shape
 from shapely.ops import linemerge, polygonize, unary_union
 
+from .config import OVERPASS_URL
 from .geo import MAPS_DIR, Proj, write_map
 from .gtfs import SV_FEEDS, build_transit, download
 
@@ -29,8 +28,8 @@ OVERPASS_URLS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 ]
-if os.environ.get("HIDESEEK_OVERPASS"):          # e.g. a mirror that works from your network, tried first
-    OVERPASS_URLS.insert(0, os.environ["HIDESEEK_OVERPASS"])
+if OVERPASS_URL:
+    OVERPASS_URLS.insert(0, OVERPASS_URL)
 OVERPASS_ATTEMPTS = 8
 BACKOFF_BASE_S, BACKOFF_CAP_S = 2.0, 60.0
 SPLIT_DEPTH = 3                                  # a too-heavy query is retried as 4, then 16, then 64 tiles
@@ -163,15 +162,11 @@ def overpass_fetch(query: str, mirrors: _Mirrors = MIRRORS, sleep: Callable[[flo
                 continue
             r.raise_for_status()
             text = (r.text or "").lstrip()
-            if not text or text[0] not in "{[":
-                last = f"non-JSON from {url} ({text[:80]!r})"
+            if not text.startswith("{"):
+                last = f"unexpected reply from {url} ({text[:80]!r})"
                 mirrors.bad(url)
                 continue
             data = json.loads(text)
-            if not isinstance(data, dict):
-                last = f"unexpected JSON from {url}"
-                mirrors.bad(url)
-                continue
             remark = str(data.get("remark") or "")
             if any(s in remark.lower() for s in _TOO_BIG):
                 mirrors.ok(url)                  # the mirror is fine; the query is the problem
@@ -405,14 +400,7 @@ def build(spec: dict, fetch=overpass_fetch, tiger=tiger_fetch, get=None, log: Lo
         add_regions(key, _relations_to_polys(data))
     if spec.get("neighbourhoods"):
         log("Borders: neighbourhoods…")
-        data = fetch(f'[out:json][timeout:240];(rel["place"~"^(neighbourhood|suburb|quarter)$"]{bb};'
-                     f'way["place"~"^(neighbourhood|suburb|quarter)$"]{bb};);out geom;')
-        polys = _relations_to_polys(data)
-        for el in data.get("elements", []):
-            g = el.get("geometry") or []
-            if el["type"] == "way" and len(g) >= 4 and g[0] == g[-1]:
-                polys.append((f"w{el['id']}", el.get("tags", {}).get("name", "?"), Polygon([(p["lon"], p["lat"]) for p in g])))
-        add_regions("neighbourhood", polys)
+        add_regions("neighbourhood", neighbourhood_polys(fetch, bb))
     for key, layer in spec.get("tiger", {}).items():
         log(f"Borders: {key.replace('_', ' ')} (Census TIGERweb)…")
         try:
@@ -471,5 +459,13 @@ def _relations_to_polys(data: dict) -> list:
     return out
 
 
-if __name__ == "__main__":
-    build(PRESETS[sys.argv[1] if len(sys.argv) > 1 else "silicon_valley"])
+def neighbourhood_polys(fetch, bb: str) -> list:
+    """Neighbourhood outlines from OpenStreetMap: relations, plus closed ways."""
+    data = fetch(f'[out:json][timeout:240];(rel["place"~"^(neighbourhood|suburb|quarter)$"]{bb};'
+                 f'way["place"~"^(neighbourhood|suburb|quarter)$"]{bb};);out geom;')
+    polys = _relations_to_polys(data)
+    for el in data.get("elements", []):
+        g = el.get("geometry") or []
+        if el["type"] == "way" and len(g) >= 4 and g[0] == g[-1]:
+            polys.append((f"w{el['id']}", el.get("tags", {}).get("name", "?"), Polygon([(p["lon"], p["lat"]) for p in g])))
+    return polys

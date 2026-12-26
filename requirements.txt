@@ -1,13 +1,3 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-shapely>=2.0
-numpy>=1.26
-httpx>=0.27
-cryptography>=41     # Web Push: VAPID signing and payload encryption
-pydantic>=2.6
+-r requirements-docker.txt
 pytest>=8.0
-matplotlib>=3.8
-scipy>=1.11
-pillow>=10.0
-duckdb>=1.1          # optional: Overture Maps places in the card maker
 fonttools[woff]>=4.25  # optional: tools/render_brand.py (README artwork)

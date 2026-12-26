@@ -1,17 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { store, stored } from "./util";
 
 export type Session = { lobby: string; code: string; token: string; player: string; name?: string };
 const KEY = "hs-sessions";
 
-export function loadSessions(): Record<string, Session> {
-  try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; }
-}
-export function saveSession(s: Session) {
-  try { const all = loadSessions(); all[s.lobby] = s; localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* private mode */ }
-}
-export function forgetSession(lobby: string) {
-  try { const all = loadSessions(); delete all[lobby]; localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* ignore */ }
-}
+export const loadSessions = () => stored<Record<string, Session>>(KEY, {});
+export const saveSession = (s: Session) => store(KEY, { ...loadSessions(), [s.lobby]: s });
 
 export async function api(path: string, body?: unknown, method?: string) {
   const verb = method || (body === undefined ? "GET" : "POST");

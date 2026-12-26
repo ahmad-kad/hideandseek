@@ -2,15 +2,18 @@
 
 Feeds are downloaded on your machine at map-build time. Stations, lines and
 shapes go into the frozen map snapshot; departures go into a SQLite file next
-to it (maps/<id>.gtfs.sqlite) that powers the Timetables page.
+to it (maps/<id>.gtfs.sqlite, shipped as .xz) that powers the Timetables page.
 """
 from __future__ import annotations
 
 import csv
 import datetime as dt
 import io
+import lzma
+import os
 import re
 import sqlite3
+import threading
 import zipfile
 from pathlib import Path
 from typing import Callable, Iterable
@@ -283,6 +286,7 @@ def build_transit(feeds: dict[str, bytes], bbox: list[float], modes: set[str], d
         db.commit()
         db.execute("VACUUM")
         db.close()
+        pack(db_path)
     log(f"  {len(out_st)} stations, {len(lines)} lines from GTFS")
     return {"stations": out_st, "lines": lines, "line_geometry": geoms}
 
@@ -328,7 +332,27 @@ def upgrade(path: Path) -> bool:
         db.close()
 
 
+def pack(path: Path) -> None:
+    """Save the compressed copy that ships with the repo (6.4 MB -> 0.9 MB for San José)."""
+    packed_path(path).write_bytes(lzma.compress(path.read_bytes()))
+
+
+def packed_path(path: Path) -> Path:
+    return path.with_name(path.name + ".xz")
+
+
+def unpack(path: Path) -> None:
+    """Write the database beside its compressed copy, the first time or when that copy is newer."""
+    packed = packed_path(path)
+    if not packed.exists() or (path.exists() and path.stat().st_mtime >= packed.stat().st_mtime):
+        return
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    tmp.write_bytes(lzma.decompress(packed.read_bytes()))
+    tmp.replace(path)          # atomic, so two readers can race here
+
+
 def open_db(path: Path) -> sqlite3.Connection | None:
+    unpack(path)
     if not path.exists():
         return None
     upgrade(path)

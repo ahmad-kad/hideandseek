@@ -19,7 +19,6 @@ REWARDS = {
     "weather": (2, 1),
 }
 
-CATEGORY_ORDER = ["matching", "measuring", "radar", "thermometer", "tentacles", "weather", "photo"]
 
 # layer id -> display name. Layers are point POI sets in the map snapshot.
 POI_LAYERS = {

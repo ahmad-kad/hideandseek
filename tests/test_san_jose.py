@@ -74,8 +74,8 @@ def test_boundary_sets_cover_the_map(level, min_cover):
 
 def test_water_creeks_and_elevation(rail):
     s = load_map("san_jose")
-    shore = s.measure_geom("coastline", None)
-    river = s.measure_geom("river", None)
+    shore = unary_union(s.coastline)
+    river = unary_union(s.rivers)
     pt = lambda n, a=None: rail.station_pt[sid(rail, n, a)]
     assert shore.distance(pt("Baypointe")) < shore.distance(pt("Santa Teresa")) - 10_000
     assert river.distance(pt("San Jose Diridon")) < 1_000            # the Guadalupe River runs past it

@@ -34,6 +34,8 @@ from hideseek import census
 from hideseek.geo import Proj, write_map
 from hideseek.gtfs import build_transit
 
+from .make_caltrain import zip_dir
+
 MAPS = Path(__file__).resolve().parent.parent / "hideseek" / "maps"
 MAP_ID = "san_jose"
 CITIES = ["San Jose", "Santa Clara", "Sunnyvale", "Mountain View", "Milpitas", "Campbell", "Cupertino",
@@ -102,16 +104,6 @@ def main():
     log(f"Play area: {len(picked)} cities, {P.to_m(play).area / 1e6:.0f} km²")
 
     # ---- transit --------------------------------------------------------------------------------
-    import io
-    import zipfile
-
-    def zip_dir(d: Path) -> bytes:
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(d.glob("*.txt")):
-                z.write(f, f.name)
-        return buf.getvalue()
-
     feeds = {"vta": a.vta.read_bytes(), "bart": a.bart.read_bytes(), "caltrain": zip_dir(a.caltrain)}
     transit = build_transit(feeds, bbox, {"light_rail", "train", "subway", "bus"}, MAPS / f"{MAP_ID}.gtfs.sqlite", log=log)
     log(f"Transit: {len(transit['stations'])} stations/stops, {len(transit['lines'])} lines")

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "../common";
 import { DeckBack, GameCard } from "../Cards";
 import { CATEGORY_LABEL, teamOf } from "../util";

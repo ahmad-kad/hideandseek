@@ -23,8 +23,7 @@ class PowerupsMixin:
                 raise GameError("Pick an open question")
             if a["hand_key"] != hand.key:
                 raise GameError("That question feeds a different hand")
-            hand.cards.remove(card)
-            r.decks[hand.key].discard.append(card["def"])
+            self._spend(r, hand, card)
             r.locks.pop(a["lock_key"], None)
             self._close_overdue(r, a, now)
             if kind == "veto":
@@ -54,19 +53,14 @@ class PowerupsMixin:
             hand.cards.remove(card)
             hand.cards.append({"uid": self._next("c"), "def": target["def"]})
             return
-        if kind.startswith("discard") and "draw" in kind:
-            n, m_ = d["discard"], d["draw"]
-            uids = cmd.get("uids", [])
-            if len(uids) != n or card["uid"] in uids:
-                raise GameError(f"Choose {n} other card(s) to discard")
-            hand.cards.remove(card)
-            r.decks[hand.key].discard.append(card["def"])
+        if "discard" in d:
+            uids = self._chosen_discards(cmd, card, d["discard"])
+            self._spend(r, hand, card)
             self._discard(r, hand, uids)
-            hand.cards.extend(self._draw(r, hand.key, m_))
+            hand.cards.extend(self._draw(r, hand.key, d["draw"]))
             return
-        if kind.startswith("draw1expand"):
-            hand.cards.remove(card)
-            r.decks[hand.key].discard.append(card["def"])
+        if "expand" in d:
+            self._spend(r, hand, card)
             hand.cards.extend(self._draw(r, hand.key, d["draw"]))
             hand.limit += d["expand"]
             return
@@ -78,8 +72,7 @@ class PowerupsMixin:
             hands = list(r.hands.values()) if self.settings["deck_mode"] == "independent" else [hand]
             for h in hands:
                 for c in list(h.cards):
-                    h.cards.remove(c)
-                    r.decks[h.key].discard.append(c["def"])
+                    self._spend(r, h, c)
             mins = self.settings["move_minutes"] or self.hiding_minutes()
             r.move_until = now + 60 * mins
             r.global_pauses.append([now, None, "move"])
@@ -88,11 +81,17 @@ class PowerupsMixin:
                       f"Their old station was {old}.", kind="phase")
             return
         if d.get("custom"):
-            hand.cards.remove(card)
-            r.decks[hand.key].discard.append(card["def"])
+            self._spend(r, hand, card)
             self.emit(now, f"Played {d['name']}. {d.get('text', '')}", kind="card")
             return
         raise GameError("Unknown powerup")
+
+    @staticmethod
+    def _chosen_discards(cmd: dict, card: dict, n: int) -> list[str]:
+        uids = list(cmd.get("uids", []))
+        if len(uids) != n or card["uid"] in uids:
+            raise GameError(f"Choose {n} other card(s) to discard")
+        return uids
 
     def _end_move(self, r: Round, now: float):
         r.move_until = None

@@ -1,5 +1,5 @@
 import { LineBadge } from "../common";
-import { teamOf } from "../util";
+import { CATEGORY_LABEL, bboxOf, dur, teamOf } from "../util";
 
 export const CATS = ["matching", "measuring", "thermometer", "radar", "tentacles", "weather", "photo"];
 export const DRAW_COLORS = ["#b02e4a", "#1f6f8f", "#2f6448", "#c48a1e", "#1e2a3a", "#6a4f86"];
@@ -25,12 +25,8 @@ export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Corners of the box holding `geom` and `pts`: a focus target that shows a whole preview split. */
 export function boxAround(geom: any, pts: (number[] | null | undefined)[]) {
-  const all: number[][] = pts.filter(Boolean) as number[][];
-  const walk = (c: any) => { if (!c) return; if (typeof c[0] === "number") all.push(c); else if (Array.isArray(c)) c.forEach(walk); };
-  walk(geom?.coordinates);
-  if (!all.length) return null;
-  const xs = all.map((c) => c[0]), ys = all.map((c) => c[1]);
-  return { type: "MultiPoint", coordinates: [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]] };
+  const box = bboxOf({ coordinates: [geom?.coordinates, ...pts] });
+  return box && { type: "MultiPoint", coordinates: box };
 }
 
 export function guideOf(q: any) {
@@ -60,14 +56,8 @@ export function splitSides(outcomes: any[], answer?: string) {
 }
 
 export function geomSpan(geom: any) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const walk = (c: any) => {
-    if (!c) return;
-    if (typeof c[0] === "number") { minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]); minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]); }
-    else if (Array.isArray(c)) c.forEach(walk);
-  };
-  walk(geom?.coordinates);
-  return isFinite(minX) ? Math.max(maxX - minX, maxY - minY) : Infinity;
+  const box = bboxOf(geom);
+  return box ? Math.max(box[1][0] - box[0][0], box[1][1] - box[0][1]) : Infinity;
 }
 
 export function rangeMetres(text: string, units: string): number | null {
@@ -77,6 +67,19 @@ export function rangeMetres(text: string, units: string): number | null {
   if (/mi/i.test(text)) return n * 1609.344;
   if (/\bm\b/i.test(text)) return n;
   return units === "us" ? n * 1609.344 : n * 1000;
+}
+
+/** A question with its countdown; children are what this seat can do about it. */
+export function OpenAsk({ view, ask: a, now, children }: any) {
+  const late = now > a.deadline;
+  return (
+    <div className={`qcard ${late ? "overdue" : ""}`}>
+      <div className="row"><LineBadge team={teamOf(view, a.team)} size={16} /><span className="formno">{CATEGORY_LABEL[a.category]}</span><span className="grow" />
+        <span className={`clock small-clock ${late ? "over" : ""}`}><span className="lbl">{late ? "Overdue" : "Due"}</span>{dur(Math.abs(a.deadline - now))}</span></div>
+      <div className="prompt">{a.prompt}</div>
+      {children}
+    </div>
+  );
 }
 
 export function PastList({ view, asks, onPast, pastId, label }: any) {

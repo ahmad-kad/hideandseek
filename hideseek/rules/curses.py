@@ -24,9 +24,7 @@ class CursesMixin:
         fizzle = None
         k = cost["kind"]
         if k == "discard":
-            to_discard = list(cmd.get("uids", []))
-            if len(to_discard) != cost["n"] or card["uid"] in to_discard:
-                raise GameError(f"Choose {cost['n']} other card(s) to discard")
+            to_discard = self._chosen_discards(cmd, card, cost["n"])
         elif k == "discard_hand":
             to_discard = [c["uid"] for c in others]
         elif k == "discard_type":
@@ -83,8 +81,7 @@ class CursesMixin:
             if len(bans) != 3 or len(cats) != 3:
                 raise GameError("Ban exactly three questions from three different categories")
         # pay
-        hand.cards.remove(card)
-        r.decks[hand.key].discard.append(card["def"])
+        self._spend(r, hand, card)
         if to_discard:
             self._discard(r, hand, to_discard)
         if fizzle:
@@ -122,9 +119,7 @@ class CursesMixin:
         c = r.curses.get(cmd.get("curse"))
         if not c or c["status"] != "proof":
             raise GameError("No proof waiting on that curse")
-        if cmd.get("accept", True):
-            c["status"] = "cleared"
-            self.emit(now, f"{c['name']} cleared for {self.teams[c['target']]['name']}.", vis=["hider", c["target"]], kind="curse")
-        else:
-            c["status"] = "active"
-            self.emit(now, f"Proof for {c['name']} rejected.", vis=["hider", c["target"]], kind="curse")
+        accepted = cmd.get("accept", True)
+        c["status"] = "cleared" if accepted else "active"
+        self.emit(now, f"{c['name']} cleared for {self.teams[c['target']]['name']}." if accepted
+                  else f"Proof for {c['name']} rejected.", vis=["hider", c["target"]], kind="curse")

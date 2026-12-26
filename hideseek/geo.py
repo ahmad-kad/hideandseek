@@ -13,6 +13,7 @@ import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -182,6 +183,8 @@ class Snapshot:
     # instead of projecting every district a second time.
     share: Snapshot | None = None
     proj: Proj = field(init=False)
+    SHARED = ("proj", "boundary", "water", "coastline", "rivers", "infra_lines", "pois", "poi_pt", "poi_geom",
+              "poi_meta", "admin", "world", "_elev_regions")
 
     def __post_init__(self):
         r = self.raw
@@ -194,23 +197,10 @@ class Snapshot:
         self.name = r["name"]
         parent = self.share
         if parent is not None:
-            self.proj = parent.proj
-            self.boundary = parent.boundary
-            self.water = parent.water
-            self.coastline = parent.coastline
-            self.rivers = parent.rivers
-            self.infra_lines = parent.infra_lines
-            self.pois = parent.pois
-            self.poi_pt = parent.poi_pt
-            self.poi_geom = parent.poi_geom
-            self.poi_meta = parent.poi_meta
-            self.admin = parent.admin
-            self.world = parent.world
-            self._elev_regions = parent._elev_regions
+            for name in self.SHARED:
+                setattr(self, name, getattr(parent, name))
             self._index_transit()
             return
-        for st in r["stations"]:
-            st.setdefault("modes", [st.get("mode") or "train"])
         self.proj = Proj(*r["center"])
         P = self.proj
         self.boundary = P.to_m(shape(r["boundary"])).buffer(0)
@@ -335,9 +325,7 @@ class Snapshot:
             keep = {st["id"] for st in raw["stations"]}
             raw["lines"] = [l for l in self.raw["lines"] if l.get("mode", "train") in modes or not l.get("mode")]
             raw["lines"] = [{**l, "stations": [x for x in l["stations"] if x in keep]} for l in raw["lines"]]
-            v = Snapshot(raw, share=self)
-            v._full = self
-            self._views[modes] = v
+            self._views[modes] = Snapshot(raw, share=self)
         return self._views[modes]
 
     @property
@@ -354,29 +342,17 @@ class Snapshot:
                 "water": bool(self.water or self.coastline)}
 
     # ---------- identity ----------
-    @property
+    @cached_property
     def hash(self) -> str:
         # Dumping the whole map (the district polygons alone are ~11 MB) on every
         # game view was the expensive part of each websocket push.
-        cached = self.__dict__.get("_hash")
-        if cached:
-            return cached
-        if self.share is not None:
-            body = f"{self.share.hash}|{','.join(sorted(self.stations))}|{','.join(sorted(self.lines))}"
-            digest = hashlib.sha256(body.encode()).hexdigest()[:16]
-        else:
-            digest = hashlib.sha256(json.dumps(self.raw, sort_keys=True).encode()).hexdigest()[:16]
-        self._hash = digest
-        return digest
+        body = json.dumps(self.raw, sort_keys=True) if self.share is None else \
+            f"{self.share.hash}|{','.join(sorted(self.stations))}|{','.join(sorted(self.lines))}"
+        return hashlib.sha256(body.encode()).hexdigest()[:16]
 
+    @cached_property
     def layers_summary(self) -> dict:
         """What the map offers (a snapshot never changes after loading, so this is built once)."""
-        cached = self.__dict__.get("_summary")
-        if cached is None:
-            cached = self._summary = self._layers_summary()
-        return cached
-
-    def _layers_summary(self) -> dict:
         return {
             "poi": {k: len(v) for k, v in self.pois.items()},
             "poi_meta": {k: {x: m[x] for x in ("label", "singular", "plural", "questions", "area", "custom", "spec") if x in m}
@@ -494,11 +470,6 @@ class Snapshot:
         cache[key] = out
         return out
 
-    def voronoi(self, layer: str) -> list:
-        """Cells in feature order (kept for older callers)."""
-        c = self.cells(layer)
-        return [c[i] for i in range(len(self.poi_geom[layer]))]
-
     def within_reach(self, layer: str, seeker: Point, reach: float) -> tuple:
         """Features whose canonical distance from the seekers is within `reach` (tentacles)."""
         out = []
@@ -536,15 +507,8 @@ class Snapshot:
             self._vor[key] = self.world.difference(unary_union([poly for _, _, poly in self.admin[level]]))
         return self._vor[key]
 
-    def measure_geom(self, kind: str, layer: str | None):
-        key = ("measure", kind, layer)
-        if key not in self._vor:
-            self._vor[key] = self._measure_geom(kind, layer)
-        return self._vor[key]
-
     def measure_distance(self, kind: str, layer: str | None, p: Point) -> float:
-        """Distance from `p` to a measuring target; the same value as measure_geom(...).distance(p),
-        found through the piece index instead of scanning every vertex of the merged shape."""
+        """Distance from `p` to a measuring target, found through the piece index."""
         return float(self.measure_distance_many(kind, layer, [p])[0])
 
     def measure_distance_many(self, kind: str, layer: str | None, pts) -> np.ndarray:
@@ -575,18 +539,6 @@ class Snapshot:
             lvl = layer if layer in self.admin else next(iter(self.admin))
             return [poly.boundary for _, _, poly in self.admin[lvl]]
         raise ValueError(kind)
-
-    def _measure_geom(self, kind: str, layer: str | None):
-        if kind == "poi":
-            return unary_union(self.poi_geom[layer])
-        if kind == "rail_station":
-            return unary_union(list(self.station_pt.values()))
-        src = self._line_source(kind, layer)
-        if kind == "admin_border":
-            from shapely.ops import linemerge
-            edges = unary_union(src)
-            return linemerge(edges) if edges.geom_type == "MultiLineString" else edges
-        return unary_union(src)
 
     def _zone_set(self, radius: float):
         """(station ids, zone discs, STRtree over the discs) for one zone radius."""
@@ -709,7 +661,7 @@ class Snapshot:
     # ---------- answers for many hider spots at once (question advisor) ----------
     def nearest_many(self, layer: str, pts, subset: tuple | None = None) -> np.ndarray:
         """`nearest(...)[0]` for an array of points: inside an area wins (lowest index), else nearest sample."""
-        spts, owner, kd, areas, atree = self._samples(layer, subset)
+        _, owner, kd, areas, atree = self._samples(layer, subset)
         _, idx = kd.query(shapely.get_coordinates(np.asarray(pts)))
         out = owner[idx].astype(int)
         if atree is not None:
@@ -758,7 +710,7 @@ class Snapshot:
             elif kind == "rail_station":
                 parts = list(self.station_pt.values())
             else:
-                # raw outlines, not the merged measure_geom: a shared border listed twice changes no
+                # raw outlines, not merged: a shared border listed twice changes no
                 # distance or buffer, and skipping the union saves seconds on district maps
                 src = self._line_source(kind, layer)
                 parts = []
@@ -1235,27 +1187,18 @@ class Snapshot:
         only draws the sets the player turns on (`admin_display`).
         """
         r = self.raw
-        disp = self._display_base()
-        stations = r["stations"]
-        lines = r["lines"]
-        geoms = r.get("line_geometry", {})
-        if modes:
-            stations = [s for s in stations if set(s.get("modes") or []) & modes]
-            keep = {s["id"] for s in stations}
-            lines = [l for l in lines if l.get("mode", "train") in modes or not l.get("mode")]
-            lines = [{**l, "stations": [x for x in l["stations"] if x in keep]} for l in lines]
-            geoms = {k: v for k, v in geoms.items() if k in {l["id"] for l in lines}}
+        transit = self.view(modes or frozenset())
         return {
             "id": r["id"], "name": r["name"], "center": r["center"], "hash": self.hash,
-            "boundary": disp["boundary"], "water": disp["water"], "coastline": disp["coastline"],
-            "rivers": disp["rivers"], "infra_lines": disp["infra_lines"],
+            **self._display_base(),
             "land": r.get("land"),
-            "lines": lines, "stations": stations, "pois": r.get("pois", {}),
-            "line_geometry": geoms, "meta": r.get("meta", {}),
+            "lines": transit.raw["lines"], "stations": transit.raw["stations"], "pois": r.get("pois", {}),
+            "line_geometry": {k: v for k, v in r.get("line_geometry", {}).items() if not modes or k in transit.lines},
+            "meta": r.get("meta", {}),
             "admin": {},
             "admin_meta": self.admin_meta,
             "poi_meta": self.poi_meta,
-            "summary": self.layers_summary(),
+            "summary": self.layers_summary,
         }
 
 

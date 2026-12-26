@@ -12,6 +12,7 @@ import random
 
 import numpy as np
 import pytest
+import shapely
 from shapely.geometry import Point
 
 from hideseek import gtfs
@@ -21,6 +22,8 @@ from hideseek.engine import Game
 from hideseek.geo import MAPS_DIR, load_map, map_exists
 from hideseek.sim import Sim
 
+from .test_engine import start_with_bots
+
 REAL = map_exists("caltrain")
 needs_real = pytest.mark.skipif(not REAL, reason="real map not built (python -m tools.make_caltrain)")
 ZONE = 402.336  # ¼ mi
@@ -29,9 +32,7 @@ ZONE = 402.336  # ¼ mi
 def new_game(map_id, preset="coalition", seed=3, **settings):
     g = Game("abcdef12", "t", "Host", sandbox=True, seed=seed)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"map_id": map_id, "preset": preset, **settings}}, 0)
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    start_with_bots(g)
     return g
 
 
@@ -122,7 +123,7 @@ def test_real_map_contents():
     assert cty("22nd Street") == "San Francisco County"
     assert cty("Gilroy") == "Santa Clara County"
     # coastline exists and Millbrae is much nearer the Bay shore than Morgan Hill
-    shore = snap.measure_geom("coastline", None)
+    shore = shapely.unary_union(snap.coastline)
     d = lambda n: shore.distance(snap.station_pt[next(k for k, s in snap.stations.items() if s["name"] == n)])
     assert d("Millbrae") < 3000 < d("Morgan Hill")
 
@@ -239,7 +240,7 @@ def test_sped_up_bot_trail_follows_the_road(monkeypatch):
 def test_testville_has_elevation_and_sea_level_question():
     snap = load_map("testville")
     assert snap.elev is not None
-    st = snap.layers_summary()["elevation"]
+    st = snap.layers_summary["elevation"]
     assert st["min_m"] < 0 < 100 < st["max_m"]
     g = Game("abcdef12", "t", "Host", sandbox=True, seed=1)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"map_id": "testville"}}, 0)

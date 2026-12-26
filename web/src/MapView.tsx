@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import maplibregl, { GeoJSONSource, Map as MLMap, Marker } from "maplibre-gl";
 import { api } from "./api";
-import { bearingDeg, cutLine, destination, fmtDist, haversine } from "./util";
+import { bboxOf, bearingDeg, cutLine, destination, fmtDist, haversine, store, stored, storedText, storeText } from "./util";
 import { densityColor } from "./weatherLayer";
 import { baseLayers, densityLayers, DENSITY_LAYERS, INFRA_LINE_KINDS, NO_HOVER, OVERLAY_OPACITY, PAPER, SEA, stationLabelLayer, weatherLayer } from "./mapLayers";
 import { poiBadgeSvg, poiIconKey, poiLabel, registerPoiIcons } from "./poiIcons";
@@ -13,8 +13,8 @@ export type Tool =
   | null | "position" | "station" | "pin" | "line" | "area" | "circle" | "free" | "measure" | "erase"
   | "preview-point" | "preview-thermo" | "thermo-aim" | "anchor" | "box" | "pick-region";
 export type Basemap = "atlas" | "osm" | "paper";
-export function loadBasemap(): Basemap { try { return (localStorage.getItem("hs-basemap") as Basemap) || "atlas"; } catch { return "atlas"; } }
-export function saveBasemap(b: Basemap) { try { localStorage.setItem("hs-basemap", b); } catch { /* ignore */ } }
+export const loadBasemap = () => storedText("hs-basemap", "atlas") as Basemap;
+export const saveBasemap = (b: Basemap) => storeText("hs-basemap", b);
 
 export type MapProps = {
   mapData: any;
@@ -100,18 +100,7 @@ function boxPoly(a: number[], b: number[]) {
   const [w, e] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], [s, n] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
   return { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] };
 }
-export const distM = haversine;
-function pathLen(pts: number[][]) { let t = 0; for (let i = 1; i < pts.length; i++) t += distM(pts[i - 1], pts[i]); return t; }
-function bboxOf(geom: any): [[number, number], [number, number]] | null {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const walk = (c: any) => {
-    if (!c) return;
-    if (typeof c[0] === "number") { minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]); minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]); }
-    else if (Array.isArray(c)) c.forEach(walk);
-  };
-  walk(geom?.coordinates);
-  return isFinite(minX) ? [[minX, minY], [maxX, maxY]] : null;
-}
+function pathLen(pts: number[][]) { let t = 0; for (let i = 1; i < pts.length; i++) t += haversine(pts[i - 1], pts[i]); return t; }
 const EMPTY = { type: "FeatureCollection", features: [] } as any;
 const fc = (features: any[]) => ({ type: "FeatureCollection", features }) as any;
 const feat = (geometry: any, properties: any = {}) => ({ type: "Feature", geometry, properties });
@@ -248,12 +237,10 @@ function MapView(p: MapProps) {
   const [measure, setMeasure] = useState<number | null>(null);
   const [hoverTip, setHoverTip] = useState<string | null>(null);
   const [elevAt, setElevAt] = useState<number | null>(null);
-  const [hiddenPlaces, setHiddenPlaces] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(HIDDEN_PLACES_KEY) || "[]"); } catch { return []; }
-  });
+  const [hiddenPlaces, setHiddenPlaces] = useState<string[]>(() => stored(HIDDEN_PLACES_KEY, []));
   const togglePlaces = (keys: string[], hide: boolean) => setHiddenPlaces((cur) => {
     const next = hide ? [...new Set([...cur, ...keys])] : cur.filter((k) => !keys.includes(k));
-    try { localStorage.setItem(HIDDEN_PLACES_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    store(HIDDEN_PLACES_KEY, next);
     return next;
   });
   const elevReq = useRef<{ t: number; busy: boolean }>({ t: 0, busy: false });
@@ -425,13 +412,13 @@ function MapView(p: MapProps) {
     if (t === "area" && all.length >= 2) out.push(feat({ type: "Polygon", coordinates: [[...all, all[0]]] }));
     const fixed = props.current.circleRadius;
     if (t === "circle" && fixed && fixed > 0 && !pts.length && cursor) out.push(feat(circlePoly(cursor, fixed)));
-    if (t === "circle" && pts.length === 1 && cursor) out.push(feat(circlePoly(pts[0], distM(pts[0], cursor))));
+    if (t === "circle" && pts.length === 1 && cursor) out.push(feat(circlePoly(pts[0], haversine(pts[0], cursor))));
     if (t === "preview-thermo" && all.length >= 2) out.push(feat({ type: "LineString", coordinates: all.slice(0, 2) }));
     if (t === "box" && pts.length === 1 && cursor) out.push(feat(boxPoly(pts[0], cursor)));
     (m.getSource("draft") as GeoJSONSource)?.setData(fc(out));
     if (t === "measure" || t === "line" || t === "free") { const L = pathLen(all); setMeasure(all.length >= 2 ? L : null); props.current.onMeasure?.(L); }
     else if (t === "circle" && props.current.circleRadius && !pts.length) setMeasure(props.current.circleRadius);
-    else if (t === "circle" && pts.length === 1 && cursor) setMeasure(distM(pts[0], cursor));
+    else if (t === "circle" && pts.length === 1 && cursor) setMeasure(haversine(pts[0], cursor));
     else setMeasure(null);
   }
   function finish(m: MLMap) {
@@ -442,7 +429,7 @@ function MapView(p: MapProps) {
     if (t === "free" && pts.length >= 2) props.current.onDraw(feat({ type: "LineString", coordinates: pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1) }, { kind: "free", color }));
     if (t === "area" && pts.length >= 3) props.current.onDraw(feat({ type: "Polygon", coordinates: [[...pts, pts[0]]] }, { kind: "area", color }));
     const end = draft.current.cursor;
-    if (t === "box" && pts.length === 1 && end && distM(pts[0], end) > 200) props.current.onDraw(feat(boxPoly(pts[0], end), { kind: "box", color }));
+    if (t === "box" && pts.length === 1 && end && haversine(pts[0], end) > 200) props.current.onDraw(feat(boxPoly(pts[0], end), { kind: "box", color }));
     draft.current = { pts: [] };
     setDraft(m);
   }
@@ -454,7 +441,7 @@ function MapView(p: MapProps) {
         case "station": {
           // a fingertip covers several pixels: take the station nearest the tap within 12 px
           const hits = m.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ["stations"] });
-          const f = hits.sort((a: any, b: any) => distM(a.geometry.coordinates, ll) - distM(b.geometry.coordinates, ll))[0];
+          const f = hits.sort((a: any, b: any) => haversine(a.geometry.coordinates, ll) - haversine(b.geometry.coordinates, ll))[0];
           if (f) cur.onStation(String(f.properties!.id));
           return;
         }
@@ -480,7 +467,7 @@ function MapView(p: MapProps) {
           }
           if (!draft.current.pts.length) { draft.current = { pts: [ll] }; setDraft(m); }
           else {
-            const c = draft.current.pts[0], r = distM(c, ll);
+            const c = draft.current.pts[0], r = haversine(c, ll);
             cur.onDraw(feat(circlePoly(c, r), { kind: "circle", color: cur.drawColor, radius: Math.round(r) }));
             draft.current = { pts: [] }; setDraft(m);
           }
@@ -700,7 +687,7 @@ function MapView(p: MapProps) {
     const thermo: any[] = [];
     if (cur.thermoStart) thermo.push(feat({ type: "Point", coordinates: cur.thermoStart }));
     const head = cur.heading;
-    if (head?.start && head?.end && distM(head.start, head.end) > 15) {
+    if (head?.start && head?.end && haversine(head.start, head.end) > 15) {
       thermo.push(feat({ type: "LineString", coordinates: [head.start, head.end] }, { kind: "travel" }));
       thermo.push(feat({ type: "LineString", coordinates: cutLine(head.start, head.end) }, { kind: "cut" }));
       if (head.radius) thermo.push(feat(circlePoly(head.start, head.radius), { kind: "ring" }));

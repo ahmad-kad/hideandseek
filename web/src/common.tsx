@@ -37,19 +37,6 @@ export function useToast() {
   return { node, error: (e: unknown) => setMsg({ text: e instanceof Error ? e.message : String(e) }), ok: (text: string) => setMsg({ text, ok: true }) };
 }
 
-export function Compass() {
-  return (
-    <svg className="compass" viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="29" fill="rgba(226, 232, 238, .85)" stroke="#1e2a3a" strokeWidth="1.5" />
-      <circle cx="32" cy="32" r="24" fill="none" stroke="#1e2a3a" strokeWidth=".6" strokeDasharray="1.5 2.5" />
-      <path d="M32 6 L37 32 L32 58 L27 32 Z" fill="#1e2a3a" />
-      <path d="M32 6 L37 32 L27 32 Z" fill="#b02e4a" />
-      <path d="M6 32 L32 28 L58 32 L32 36 Z" fill="#74859a" />
-      <text x="32" y="15" textAnchor="middle" fontSize="7" fontWeight="700" fill="#e2e8ee" fontFamily="Overpass">N</text>
-    </svg>
-  );
-}
-
 export function Modal({ children, onClose, className = "" }: { children: React.ReactNode; onClose: () => void; className?: string }) {
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   return <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><div className={`modal ${className}`} role="dialog">{children}</div></div>;

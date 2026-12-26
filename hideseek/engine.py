@@ -13,6 +13,8 @@ import secrets
 import threading
 
 import shapely
+from shapely.geometry import mapping, shape
+from shapely.ops import unary_union
 
 from .data.cards import build_deck, card_defs, clean_card_edits, clean_custom_cards, clean_deck_counts
 from .data.questions import build_catalog
@@ -20,29 +22,9 @@ from .geo import Snapshot, load_map
 from .rules.carving import CarvingMixin
 from .rules.curses import CursesMixin
 from .rules.model import (  # noqa: F401 - re-exported: callers import these from hideseek.engine
-    CALIFORNIA,
-    CAP_DEFAULT,
-    CURSE_BLOCK_TRANSIT,
-    HIDING_PERIOD,
-    PRESETS,
-    RAIL,
-    RAIL_ZONE_M,
-    RULES_VERSION,
-    SAN_JOSE_TO_PALO_ALTO,
-    SHARED_INCOME,
-    SURVIVOR_CACHE_SIZE,
-    TEAM_SLOTS,
-    TRAVEL_MODES,
-    Deck,
-    GameError,
-    Hand,
-    Matchup,
-    Player,
-    Round,
-    _as_num,
-    _default_map,
-    default_settings,
-    normalize_play_bounds,
+    CALIFORNIA, CAP_DEFAULT, HIDING_PERIOD, MIN_PLAY_AREA_M2, PRESETS, RAIL_ZONE_M, RULES_VERSION, SHARED_INCOME,
+    SURVIVOR_CACHE_SIZE, TEAM_SLOTS, TRAVEL_MODES, GameError, Hand, Matchup, Player, Round, clean_webhooks,
+    default_settings, normalize_play_bounds,
 )
 from .rules.positions import PositionsMixin
 from .rules.powerups import PowerupsMixin
@@ -50,6 +32,35 @@ from .rules.previews import PreviewsMixin
 from .rules.questions import QuestionsMixin
 from .rules.rounds import RoundsMixin
 from .units import SIZES, parse, value_set
+
+
+# Settings that later run in clocks and card maths, with the range each may take (None: use the default).
+NUMBER_RANGES = {
+    "cap_minutes": (1, 6000, "Hide cap is 1 to 6000 minutes, or blank"),
+    "hiding_period_min": (0.1, 6000, "Hiding period is up to 6000 minutes, or blank"),
+    "move_minutes": (0.1, 6000, "Move time is up to 6000 minutes, or blank"),
+    "answer_window_min": (0.1, 600, "Answer window is up to 600 minutes"),
+    "planning_min": (0, 6000, "Planning time is 0 to 6000 minutes"),
+    "hand_limit": (1, 60, "Hand limit is 1 to 60 cards"),
+    "income_multiplier": (0, 20, "Income multiplier is 0 to 20"),
+}
+OPTIONAL_NUMBERS = {"cap_minutes", "hiding_period_min", "move_minutes"}
+LIST_SETTINGS = ("packs", "profiles", "disabled_questions")
+
+
+def _check_shapes(s: dict) -> None:
+    """Reject values that would only fail later, inside a tick or a replay."""
+    for key, (lo, hi, message) in NUMBER_RANGES.items():
+        v = s.get(key)
+        if not (v is None and key in OPTIONAL_NUMBERS) and (
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not (lo <= v <= hi or v == 0)):
+            raise GameError(message)
+    cap = s.get("repeat_limit")
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= 9):
+        raise GameError("Repeat limit is off, or 1 to 9 asks per question")
+    for key in LIST_SETTINGS:
+        if not isinstance(s.get(key), list) or not all(isinstance(x, str) for x in s[key]):
+            raise GameError(f"{key} must be a list of names")
 
 
 class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMixin, CarvingMixin, PreviewsMixin):
@@ -134,9 +145,6 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         cached = getattr(self, "_play_cache", None)
         if cached and cached[0] == key:
             return cached[1]
-        from shapely.geometry import mapping, shape
-        from shapely.ops import unary_union
-
         geom = snap.boundary
         outline = None
         cut = None
@@ -149,7 +157,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
                 cut = snap.proj.to_m(shape(raw["polygon"])).buffer(0).intersection(snap.boundary)
             if cut is not None and cut.geom_type == "GeometryCollection":
                 cut = unary_union([g for g in cut.geoms if "Polygon" in g.geom_type])
-            if cut is not None and not cut.is_empty and cut.area >= 500_000:
+            if cut is not None and not cut.is_empty and cut.area >= MIN_PLAY_AREA_M2:
                 geom = cut
                 outline = mapping(snap.proj.to_ll(geom.simplify(40)))
         except Exception:
@@ -265,7 +273,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
                self.rules, s.get("infra_questions", False))
         hit = self.__dict__.get("_catalog")
         if hit is None or hit[0] != key:
-            hit = self._catalog = (key, build_catalog(s["size"], s["units"], snap.layers_summary(), set(s["disabled_questions"]),
+            hit = self._catalog = (key, build_catalog(s["size"], s["units"], snap.layers_summary, set(s["disabled_questions"]),
                                                       admin_layers=s.get("admin_layers"), extra=s.get("extra_questions", False),
                                                       free_anchor=self.free_anchor, custom_layers=s.get("custom_layers"),
                                                       border_measuring=self.rules < 3 or s.get("extra_questions", False),
@@ -274,20 +282,20 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         return list(hit[1])
 
     def q_by_id(self, qid: str) -> dict:
-        for q in self.catalog():
-            if q["id"] == qid:
-                return q
-        raise GameError(f"Unknown question {qid}")
+        q = next((q for q in self.catalog() if q["id"] == qid), None)
+        if q is None:
+            raise GameError(f"Unknown question {qid}")
+        return q
 
     def defs(self) -> dict:
         s = self.settings
-        return card_defs(s["packs"], s.get("card_edits") or None, s.get("custom_cards") or None)
+        return card_defs(s["packs"], s.get("card_edits"), s.get("custom_cards"))
 
-    def make_deck(self):
-        s = self.settings
-        return build_deck(s["packs"], s["profiles"], rng=self.rng, map_features=self.snap.features(),
-                          counts=s.get("deck_counts") or None, edits=s.get("card_edits") or None,
-                          custom=s.get("custom_cards") or None)
+    def make_deck(self, rng: random.Random | None = None, settings: dict | None = None, snap: Snapshot | None = None):
+        """(shuffled card ids, report). Pass the game's own `rng` only to deal; previews must not advance it."""
+        s = settings or self.settings
+        return build_deck(s["packs"], s["profiles"], rng=rng, map_features=(snap or self.snap).features(),
+                          counts=s.get("deck_counts"), edits=s.get("card_edits"), custom=s.get("custom_cards"))
 
     def team_of(self, pid: str) -> str | None:
         p = self.players.get(pid)
@@ -383,9 +391,8 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
             raise GameError("Bad travel mode")
         if s.get("zone_radius"):
             parse(s["zone_radius"])
-        cap = s.get("repeat_limit")
-        if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= 9):
-            raise GameError("Repeat limit is off, or 1 to 9 asks per question")
+        _check_shapes(s)
+        s["webhooks"] = clean_webhooks(s.get("webhooks"))
         try:
             snap = load_map(s["map_id"]).view(TRAVEL_MODES[s.get("travel_mode", "transit")]["stations"])
         except KeyError as e:
@@ -404,9 +411,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
             if "play_bounds" in patch:
                 raise
             s["play_bounds"] = None          # a box from another map doesn't apply here
-        deck, _ = build_deck(s["packs"], s["profiles"], map_features=snap.features(), counts=s.get("deck_counts"),
-                             edits=s.get("card_edits"), custom=s.get("custom_cards"))
-        if not deck:
+        if not self.make_deck(settings=s, snap=snap)[0]:
             raise GameError("The deck has no cards")
         # drop players from teams that no longer exist
         for tid in [x["id"] for x in TEAM_SLOTS[int(s["teams"]):]]:
@@ -477,10 +482,6 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
             raise GameError("No round in progress")
         return self.round
 
-    def _is_hider(self, pid: str) -> bool:
-        r = self.round
-        return bool(r) and self.team_of(pid) == r.hider
-
     def _require_hider(self, pid: str) -> Round:
         r = self._round_playing()
         if self.team_of(pid) != r.hider:
@@ -493,6 +494,14 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         if t not in r.matchups:
             raise GameError("Only seekers can do that")
         return r, r.matchups[t]
+
+    def _require_hunting(self, pid: str) -> tuple[Round, Matchup]:
+        r, m = self._require_seeker(pid)
+        if r.state != "seeking":
+            raise GameError("Seeking hasn't started")
+        if m.end_t is not None:
+            raise GameError("Your hunt is already over")
+        return r, m
 
     def _lock_matchups(self, r: Round, lock_key: str) -> list[Matchup]:
         return [m for m in r.matchups.values() if m.lock_key == lock_key]
@@ -507,10 +516,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         return ["hider", *self.seeker_audience(a["team"])]
 
     def _global_pause(self, r: Round) -> str | None:
-        for p in r.global_pauses:
-            if p[1] is None:
-                return p[2]
-        return None
+        return next((reason for _, end, reason in r.global_pauses if end is None), None)
 
     def hider_point(self, r: Round):
         snap = self.snap
@@ -540,11 +546,11 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
             c = next((c for c in hand.cards if c["uid"] == u), None)
             if c is None:
                 raise GameError("Card not in hand")
-            hand.cards.remove(c)
-            r.decks[hand.key].discard.append(c["def"])
+            self._spend(r, hand, c)
 
-    def _hand_for_team(self, r: Round, team: str) -> Hand:
-        return r.hands[r.matchups[team].hand_key]
+    def _spend(self, r: Round, hand: Hand, card: dict):
+        hand.cards.remove(card)
+        r.decks[hand.key].discard.append(card["def"])
 
     def _blocked(self, r: Round, team: str, what: str) -> dict | None:
         for c in r.curses.values():

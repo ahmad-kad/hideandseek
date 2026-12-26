@@ -2,7 +2,7 @@ import pytest
 
 from hideseek.engine import GameError
 
-from .test_engine import _ask, hider_pid, new_game, to_seeking
+from .test_engine import _ask, hider_pid, new_game, start_with_bots, to_seeking
 
 
 def _answer_each_seeker(g, t):
@@ -26,9 +26,7 @@ def test_split_pays_one_hunts_worth_across_parallel_hunts():
 def test_full_pays_every_answer():
     g = new_game(preset="shared_pressure", bots=False)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"shared_income": "full"}}, 0)
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    start_with_bots(g)
     assert _answer_each_seeker(g, to_seeking(g)) == [1, 2, 3]
 
 
@@ -36,9 +34,7 @@ def test_global_lock_ignores_split():
     """One question at a time already limits what a coalition's shared hand earns."""
     g = new_game(bots=False)
     g.handle(g.host_id, {"type": "update_settings", "settings": {"shared_income": "split"}}, 0)
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    start_with_bots(g)
     t = to_seeking(g)
     a = _ask(g, "radar.1609", t)
     g.handle(hider_pid(g), {"type": "answer", "ask": a["id"]}, t + 5)

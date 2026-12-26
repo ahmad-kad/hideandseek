@@ -45,7 +45,7 @@ class RoundsMixin:
             k = self._keys(t)
             r.matchups[t] = Matchup(team=t, **k)
             if k["hand_key"] not in r.hands:
-                deck, _ = self.make_deck()
+                deck, _ = self.make_deck(self.rng)
                 r.decks[k["hand_key"]] = Deck(draw=deck)
                 r.hands[k["hand_key"]] = Hand(key=k["hand_key"], limit=self.settings["hand_limit"])
             r.books.setdefault(k["book_key"], {"asked": {}, "banned": set()})
@@ -53,6 +53,11 @@ class RoundsMixin:
         self._region_cache.clear()
         self.emit(now, f"Round {idx + 1}: {self.teams[hider]['name']} is hiding. "
                   f"Hiding period {self.hiding_minutes():g} min.", kind="phase")
+
+    def _start_next_round(self):
+        t0, self.next_round_t = self.next_round_t, None
+        self._start_round(t0)
+        self.version += 1
 
     def _end_hiding(self, r: Round, now: float):
         snap = self.snap
@@ -120,10 +125,7 @@ class RoundsMixin:
         return max(0.0, total)
 
     def _paused(self, r: Round, m: Matchup) -> str | None:
-        for p in r.global_pauses + m.pauses:
-            if p[1] is None:
-                return p[2]
-        return None
+        return next((reason for _, end, reason in r.global_pauses + m.pauses if end is None), None)
 
     def _bonus_seconds(self, hand: Hand) -> float:
         defs = self.defs()
@@ -206,10 +208,7 @@ class RoundsMixin:
         r = self.round
         if r.state == "over":
             if self.next_round_t is not None and now >= self.next_round_t:
-                t0 = self.next_round_t
-                self.next_round_t = None
-                self._start_round(t0)
-                self.version += 1
+                self._start_next_round()
             return
         if r.state == "hiding" and now >= r.hide_end_t:
             self._end_hiding(r, now)
@@ -262,7 +261,4 @@ class RoundsMixin:
             # A clock jump can land after the planning gap. Start the next round in this
             # same tick, or the command that jumped the clock sees a finished round.
             if self.phase == "playing" and self.next_round_t is not None and now >= self.next_round_t:
-                t0 = self.next_round_t
-                self.next_round_t = None
-                self._start_round(t0)
-                self.version += 1
+                self._start_next_round()

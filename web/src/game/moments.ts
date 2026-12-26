@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-import { freshEntries } from "../alerts";
+import { useFreshLines } from "../alerts";
 import type { Stamp } from "../fx";
 
 type LogEntry = { t: number; text: string; kind: string };
@@ -26,21 +25,9 @@ export function stampFor(e: LogEntry): Omit<Stamp, "id"> | null {
   }
 }
 
-function markOf(log: LogEntry[]) {
-  const t = log.length ? log[log.length - 1].t : -Infinity;
-  return { t, n: log.filter((e) => e.t === t).length };
-}
-
 /** Stamps the newest stamp-worthy line of each update. Lines already there when the game opens don't. */
 export function useLogStamps(view: any, push: (s: Omit<Stamp, "id">) => void) {
-  const mark = useRef<{ seat: string; t: number; n: number } | null>(null);
-  useEffect(() => {
-    if (!view) return;
-    const log: LogEntry[] = view.log || [];
-    const seat = `${view.id}:${view.me?.id ?? ""}`;
-    if (!mark.current || mark.current.seat !== seat) { mark.current = { seat, ...markOf(log) }; return; }
-    const fresh = freshEntries(log as any, mark.current);
-    mark.current = { seat, ...markOf(log) };
+  useFreshLines(view, (fresh) => {
     const s = fresh.map(stampFor).filter(Boolean).pop();
     if (s) push(s);
   }, [view?.log]);

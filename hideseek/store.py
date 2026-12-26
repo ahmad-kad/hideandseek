@@ -61,9 +61,6 @@ class Store:
                                 [(t, speed, lid) for lid, t, speed in clocks])
             self.db.commit()
 
-    def save_clock(self, lid, t, speed):
-        self.save_clocks([(lid, t, speed)])
-
     def append(self, lid, seq, t, pid, cmd, replaces: int | None = None):
         """Log a command; `replaces` names an earlier row it supersedes, removed in the same commit."""
         with self.lock:

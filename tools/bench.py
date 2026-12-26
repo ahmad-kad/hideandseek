@@ -18,6 +18,8 @@ from hideseek.geo import load_map
 from hideseek.sim import Sim
 from hideseek.views import view_for
 
+from .playtest import MODES, setup_commands
+
 TARGET_MS = 20.0
 
 
@@ -35,10 +37,8 @@ def timed(fn, reps: int = 5, setup=None) -> float:
 
 def mid_game(map_id: str, preset: str, answers: int, seed: int) -> Game:
     g = Game("bench001", "bench", "Host", sandbox=True, seed=seed)
-    g.handle(g.host_id, {"type": "update_settings", "settings": {"map_id": map_id, "preset": preset}}, 0)
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    for cmd in setup_commands(preset, 4, map_id, {"advisor": True}):
+        g.handle(g.host_id, cmd, 0)
     sim, t = Sim(g, seed=seed + 1), 0
     while g.phase == "playing" and t < 3600 * 20:
         t += 30
@@ -54,7 +54,7 @@ def mid_game(map_id: str, preset: str, answers: int, seed: int) -> Game:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="san_jose")
-    ap.add_argument("--preset", default="coalition")
+    ap.add_argument("--preset", default="coalition", choices=list(MODES))
     ap.add_argument("--answers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=8)
     a = ap.parse_args()

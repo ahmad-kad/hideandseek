@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, loadSessions, saveSession } from "./api";
+import { firstTime, stored, storedText, storeText } from "./util";
 import { useToast } from "./common";
 import { AppMark } from "./icons";
 import { DeckBack, GameCard } from "./Cards";
@@ -52,36 +53,34 @@ function CardFan() {
 }
 
 export default function Home({ missing }: { missing?: boolean }) {
-  const [name, setName] = useState(() => { try { return localStorage.getItem("hs-name") || ""; } catch { return ""; } });
+  const [name, setName] = useState(() => storedText("hs-name"));
   const [lobbyName, setLobbyName] = useState("Saturday hunt");
   const [sandbox, setSandbox] = useState(true);
   const [code, setCode] = useState("");
+  const [configs, setConfigs] = useState<{ id: string; name: string; description: string }[]>([]);
+  const [config, setConfig] = useState("");
   const [lobbies, setLobbies] = useState<any[]>([]);
   const toast = useToast();
   const mine = loadSessions();
   const seats = Object.values(mine);
-  const [splash, setSplash] = useState(() => {
-    if (reducedMotion()) return false;
-    try { return !sessionStorage.getItem(SPLASH_KEY); } catch { return false; }
-  });
-  const endSplash = () => { setSplash(false); try { sessionStorage.setItem(SPLASH_KEY, "1"); } catch { /* private mode */ } };
+  const [splash, setSplash] = useState(() => !reducedMotion() && !stored(SPLASH_KEY, 0, () => sessionStorage));
 
   useEffect(() => {
     const load = () => { if (!document.hidden) api("/api/lobbies").then(setLobbies).catch(() => {}); };
+    api("/api/configs").then(setConfigs).catch(() => {});
     load(); const t = setInterval(load, 10000); return () => clearInterval(t);
   }, []);
 
-  const remember = (n: string) => { try { localStorage.setItem("hs-name", n); } catch { /* ignore */ } };
   const go = (r: any) => { saveSession({ lobby: r.lobby, code: r.code, token: r.token, player: r.player, name }); location.hash = `#/l/${r.lobby}`; };
 
   async function create() {
     if (!name.trim()) return toast.error("Enter your name first");
-    remember(name);
-    try { go(await api("/api/lobbies", { name: lobbyName, host_name: name, sandbox })); } catch (e) { toast.error(e); }
+    storeText("hs-name", name);
+    try { go(await api("/api/lobbies", { name: lobbyName, host_name: name, sandbox, config: config || undefined })); } catch (e) { toast.error(e); }
   }
   async function join(c: string) {
     if (!name.trim()) return toast.error("Enter your name first");
-    remember(name);
+    storeText("hs-name", name);
     const existing = Object.values(mine).find((s) => s.code === c.toUpperCase() || s.lobby === c);
     if (existing) { location.hash = `#/l/${existing.lobby}`; return; }
     try { go(await api(`/api/lobbies/${c}/join`, { name })); } catch (e) { toast.error(e); }
@@ -110,6 +109,12 @@ export default function Home({ missing }: { missing?: boolean }) {
         <div className="panel stack">
           <span className="eyebrow">Charter a new game</span>
           <label className="field">Lobby name<input value={lobbyName} onChange={(e) => setLobbyName(e.target.value)} maxLength={40} /></label>
+          <label className="field">Start from
+            <select value={config} onChange={(e) => setConfig(e.target.value)}>
+              <option value="">Standard settings</option>
+              {configs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></label>
+          <span className="small muted">{configs.find((c) => c.id === config)?.description || "You can change every setting in the lobby."}</span>
           <label className="row small"><input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} style={{ width: "auto" }} />
             Sandbox (playtesting: bots, fast clock, switch seats)</label>
           <div><button className="primary fx-shimmer" onClick={(e) => { sparkAt(e.currentTarget); create(); }}>Open a lobby</button></div>
@@ -153,7 +158,7 @@ export default function Home({ missing }: { missing?: boolean }) {
         ))}
       </div>
       {toast.node}
-      {splash && <SplashIntro onDone={endSplash} />}
+      {splash && <SplashIntro onDone={() => { firstTime(SPLASH_KEY); setSplash(false); }} />}
     </div>
   );
 }

@@ -12,23 +12,17 @@
   --ink-3: #74859a;
   --rule: #c3d1df;
   --red: #b23a48;            /* question-menu red band */
-  --orange: #c75b4a;
   --yellow: #8fcbe8;
   --stripe-red: #a8324a; --stripe-orange: #4f86b8; --stripe-yellow: #9cc7e4;
-  --c-matching: #9b2f45; --c-measuring: #3f7a5a; --c-thermometer: #d89a2b;
-  --c-radar: #c9652a; --c-tentacles: #6a4f86; --c-photo: #4f8fb0;
+  --c-radar: #c9652a;
   --good: #3f7a5a;
   --sea: #a9c9de;
   --sea-wash: #e3eef6;
-  --stamp: var(--red);
-  --brass: var(--yellow);
-  --board: #1e2a3a; --board-2: #26344a; --flap: #eef4fa; --amber: var(--yellow);
+  --flap: #eef4fa;
   --display: "Outfit", "Helvetica Neue", Arial, sans-serif;
   --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
   --ui: "Barlow", "Helvetica Neue", Arial, sans-serif;
-  --mono: "Barlow Condensed", ui-monospace, monospace;
   --radius: 12px;
-  --shadow: 0 1px 0 rgba(30, 42, 58, .06), 0 8px 20px -14px rgba(30, 42, 58, .45);
 }
 
 * { box-sizing: border-box; }
@@ -46,7 +40,7 @@ h3 { font-size: 19px; }
 a { color: var(--ink); }
 .grow { flex: 1; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.stack { display: grid; gap: 12px; }
+.stack { display: grid; gap: 12px; align-content: start; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .audit { color: var(--red); font-size: 13px; font-weight: 600; }
@@ -84,7 +78,6 @@ label.field { display: grid; gap: 5px; font: 700 13px var(--cond); letter-spacin
 .sect { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--rule); border-radius: var(--radius); background: var(--white); }
 .rule { height: 0; border-top: 2px solid var(--rule); margin: 12px 0; }
 .stripes { height: 10px; border-radius: 5px; background: linear-gradient(180deg, var(--stripe-yellow) 0 33%, var(--stripe-orange) 33% 66%, var(--stripe-red) 66%); }
-.redband { background: var(--red); color: #fff; font: 700 17px var(--cond); letter-spacing: .1em; text-transform: uppercase; text-align: center; padding: 8px 10px; }
 
 /* ---------- team badges ---------- */
 .line-badge { --c: var(--ink); display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; font: 800 14px/1 var(--cond); color: #fff; background: var(--c); box-shadow: 0 0 0 2px var(--white), 0 0 0 4px var(--ink); }
@@ -220,7 +213,6 @@ label.field { display: grid; gap: 5px; font: 700 13px var(--cond); letter-spacin
 .cat-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--white); padding: 10px 6px 8px; font: 700 14px var(--cond); letter-spacing: .05em; text-transform: uppercase; color: var(--ink); }
 .cat-tile.on { background: var(--ink); color: var(--white); }
 .cat-tile .ci svg { width: 22px; height: 22px; }
-.cat-tile .cr { font: 600 12px var(--cond); opacity: .75; }
 .cat-tile.tall { align-items: flex-start; text-align: left; padding: 12px; gap: 6px; }
 .cat-tile.tall .small { font: 500 13px var(--ui); text-transform: none; letter-spacing: 0; opacity: .85; }
 .cat-tile.static { cursor: default; box-shadow: none; transform: none; }
@@ -326,7 +318,6 @@ button.hist-row:hover { transform: none; box-shadow: none; background: var(--pap
 button.hist-row.on { background: #e4edf7; }
 .outcome.live { border: 2px solid #1f6f8f; background: rgba(31, 111, 143, .08); border-radius: 8px; padding: 6px 8px; }
 .outcome.miss { border: 2px solid #b02e4a; background: rgba(176, 46, 74, .06); border-radius: 8px; padding: 6px 8px; }
-.bpop .maplibregl-popup-content { padding: 6px 9px; background: var(--white); border: 2px solid var(--ink); font-family: var(--ui); }
 .stpop .maplibregl-popup-content { padding: 4px 8px; font-family: var(--ui); }
 .headings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .maplibregl-popup-content { border-radius: 8px; font-family: var(--ui); }
@@ -338,12 +329,6 @@ button.hist-row.on { background: #e4edf7; }
 .journal .entry .t { font: 700 14px var(--cond); color: var(--ink-3); }
 .journal .k-curse { color: var(--red); }
 .journal .k-found, .journal .k-round_end, .journal .k-game_end { font-weight: 700; }
-.passport { background: var(--ink); color: var(--white); border-radius: 14px; padding: 16px; display: grid; gap: 8px; position: relative; overflow: hidden; }
-.passport::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: linear-gradient(90deg, var(--stripe-yellow) 0 33%, var(--stripe-orange) 33% 66%, var(--stripe-red) 66%); }
-.passport h3 { color: var(--white); font-size: 22px; }
-.passport .stamps { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 6px; }
-.passport .pstamp { border: 2.5px solid var(--yellow); color: var(--yellow); border-radius: 10px; min-width: 74px; padding: 6px; display: grid; place-items: center; text-align: center; font: 700 13px/1.15 var(--cond); letter-spacing: .06em; }
-.passport .total { font: 800 30px var(--display); }
 
 /* home */
 .home { max-width: 1100px; margin: 0 auto; padding: 44px 22px 60px; display: grid; gap: 24px; }
@@ -405,7 +390,6 @@ button.hist-row.on { background: #e4edf7; }
 .modal-back { position: fixed; inset: 0; background: rgba(30, 42, 58, .55); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .modal { background: var(--paper); border-radius: 16px; border: 3px solid var(--ink); padding: 0 18px 18px; width: min(720px, 100%); max-height: 90vh; overflow-y: auto; display: grid; gap: 14px; }
 .modal > .eyebrow:first-child { margin: 0 -18px; background: var(--red); color: #fff; padding: 9px 18px 8px; font-size: 16px; letter-spacing: .12em; }
-.compass { position: absolute; right: 70px; top: 76px; width: 54px; height: 54px; z-index: 4; pointer-events: none; }
 
 .lobby-tabs { display: flex; flex-direction: column; gap: 6px; }
 .sheet-toggle { display: none; }
@@ -484,7 +468,6 @@ button.hist-row.on { background: #e4edf7; }
   .lobby-page { padding: 18px 14px; }
   .fullpage { bottom: var(--rail-h); padding: 14px; }
   .cat-grid.four, .cat-grid.three, .cat-grid.tools { grid-template-columns: repeat(2, 1fr); }
-  .compass { display: none; }
 
   /* departure boards: name and details stacked, status and button stacked on the right */
   .board { padding: 10px 12px 6px; }

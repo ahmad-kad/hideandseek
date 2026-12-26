@@ -3,7 +3,7 @@ import pytest
 from shapely.geometry import Point, shape
 
 from hideseek.data.cards import card_defs
-from hideseek.engine import CALIFORNIA, SAN_JOSE_TO_PALO_ALTO, Game, GameError, normalize_play_bounds
+from hideseek.engine import CALIFORNIA, Game, GameError, normalize_play_bounds
 from hideseek.geo import load_map
 from tests.test_engine import _give, hider_pid, new_game, to_seeking
 
@@ -41,17 +41,6 @@ def test_custom_card_is_played_and_edits_rename_a_printed_card():
     g.handle(hider_pid(g), {"type": "play", "uid": uid, "target": g.round.seekers[0]}, t)
     curse = next(iter(g.round.curses.values()))
     assert curse["name"] == "Curse of the Patio" and curse["text"].startswith("Sit outside")
-
-
-def test_san_jose_preset_overlaps_the_real_map_and_reaches_toward_palo_alto():
-    snap = load_map("san_jose")
-    rail = snap.view(frozenset({"train", "light_rail", "subway"}))
-    bounds = normalize_play_bounds(SAN_JOSE_TO_PALO_ALTO, rail, 400, False)
-    poly = shape(bounds["polygon"])
-    assert bounds["label"] == "San Jose to Palo Alto"
-    assert poly.covers(Point(-122.164, 37.443))          # Palo Alto Caltrain
-    assert poly.covers(Point(-121.90, 37.33))            # central San Jose
-    assert snap.proj.to_m(poly).intersects(snap.boundary)
 
 
 def test_california_box_is_the_default_and_covers_the_peninsula():

@@ -12,6 +12,8 @@ from hideseek.engine import Game
 from hideseek.poi import catalog, pipeline, sources, store
 from hideseek.sim import Sim
 
+from .test_engine import start_with_bots
+
 ZONE = 402.336
 
 
@@ -297,9 +299,7 @@ def test_layer_becomes_questions_and_game_is_pinned(maps):
     assert "matching.brand_q2" not in {q["id"] for q in g.catalog()}
     g.handle(g.host_id, {"type": "update_settings", "settings": {"custom_layers": None}}, 0)
 
-    g.handle(g.host_id, {"type": "add_bots", "per_team": 1}, 0)
-    g.handle(g.host_id, {"type": "join_team", "team": None}, 0)
-    g.handle(g.host_id, {"type": "start"}, 0)
+    start_with_bots(g)
     n_before = len(g.snap.pois["brand_q2"])
     store.delete_layer("testville", "brand_q2")                # mid-game edit must not leak in
     assert "brand_q2" not in geo.load_map("testville").pois

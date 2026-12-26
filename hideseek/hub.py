@@ -15,6 +15,7 @@ from fastapi import HTTPException, WebSocket
 from . import weather
 from .discord_notify import Notifier
 from .engine import CALIFORNIA, Game, GameError
+from .game_configs import CONFIGS
 from .sim import Sim
 from .store import Store
 from .views import round_clock, view_for
@@ -208,7 +209,7 @@ class Hub:
                      ", file rewritten" if self.store.vacuum_if_sparse() else "")
         log.info("restored %d lobbies", len(self.lobbies))
 
-    def create(self, name: str, host_name: str, sandbox: bool) -> tuple[Lobby, str, str]:
+    def create(self, name: str, host_name: str, sandbox: bool, config: str | None = None) -> tuple[Lobby, str, str]:
         lid = secrets.token_hex(4)
         seed = secrets.randbits(31)
         g = Game(lid, name or "Hide X Hunt", host_name, sandbox=sandbox, seed=seed)
@@ -221,8 +222,8 @@ class Hub:
         # New-lobby defaults go through the command log, not Game's defaults: restored games replay
         # from those defaults, so changing them would silently rewrite games already played.
         # Medium is the smallest size that deals tentacles.
-        defaults = {"size": NEW_LOBBY_SIZE}
-        if g.settings["map_id"] == "san_jose":
+        defaults = {"size": NEW_LOBBY_SIZE, **(CONFIGS[config]["settings"] if config else {})}
+        if defaults.get("map_id", g.settings["map_id"]) == "san_jose":
             defaults["play_bounds"] = CALIFORNIA
         lobby.execute(host.id, {"type": "update_settings", "settings": defaults})
         return lobby, host.id, host.token
@@ -252,7 +253,7 @@ class Hub:
 
     def auth(self, lobby: Lobby, token: str) -> str:
         for p in lobby.game.players.values():
-            if p.token == token:
+            if secrets.compare_digest(p.token.encode(), token.encode()):
                 return p.id
         raise HTTPException(403, "Bad token")
 

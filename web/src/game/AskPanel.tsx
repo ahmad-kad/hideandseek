@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LineBadge } from "../common";
 import { Icon, qGlyph } from "../icons";
-import { CATEGORY_LABEL, CAT_COLOR, bearingDeg, destination, dur, fmtDist, haversine, teamOf } from "../util";
-import { CATS, HEADS, ADVISOR_ROWS, NARROW_PX, RERANK_MOVE_M, RANK_DELAY_MS, HOVER_DELAY_MS, compassName, pct, splitClass, rulesOut, capitalize, boxAround, guideOf, rangeMetres, PastList } from "./shared";
+import { CATEGORY_LABEL, CAT_COLOR, bearingDeg, destination, fmtDist, haversine } from "../util";
+import { CATS, HEADS, ADVISOR_ROWS, NARROW_PX, RERANK_MOVE_M, RANK_DELAY_MS, HOVER_DELAY_MS, OpenAsk, compassName, pct, splitClass, rulesOut, capitalize, boxAround, guideOf, rangeMetres, PastList } from "./shared";
 
 export function AskPanel({ view, now, run, myPos, preview, setPreview, runPreview, setTool, tool, previewPoints, advise, onRing, heading, onHeading, onGuide, onFocus, onPast,
                     region, thermoAims, onAimSpots, peekEl, onSheetLow }: any) {
@@ -13,7 +12,6 @@ export function AskPanel({ view, now, run, myPos, preview, setPreview, runPrevie
   const [qid, setQid] = useState<string | null>(null);
   const [custom, setCustom] = useState(view.settings.units === "us" ? "2mi" : "3km");
   const cats = CATS.filter((c) => view.catalog.some((q: any) => q.category === c));
-  const qs = view.catalog.filter((q: any) => q.category === cat);
   const q = view.catalog.find((x: any) => x.id === qid);
   const open = r.asks.filter((a: any) => a.status === "open");
   const done = r.asks.filter((a: any) => a.status !== "open").slice().reverse();
@@ -169,13 +167,7 @@ export function AskPanel({ view, now, run, myPos, preview, setPreview, runPrevie
 
   return (
     <>
-      {open.map((a: any) => (
-        <div key={a.id} className={`qcard ${now > a.deadline ? "overdue" : ""}`}>
-          <div className="row"><LineBadge team={teamOf(view, a.team)} size={16} /><span className="formno">{CATEGORY_LABEL[a.category]}</span><span className="grow" />
-            <span className={`clock small-clock ${now > a.deadline ? "over" : ""}`}><span className="lbl">{now > a.deadline ? "Overdue" : "Due"}</span>{dur(Math.abs(a.deadline - now))}</span></div>
-          <div className="prompt">{a.prompt}</div>
-        </div>
-      ))}
+      {open.map((a: any) => <OpenAsk key={a.id} view={view} ask={a} now={now} />)}
 
       {suggest && <Advisor myPos={myPos} res={rank} units={view.settings.units}
                onPick={(row: any) => { const x = view.catalog.find((q: any) => q.id === row.qid); setCat(row.category); setQid(row.qid); setPreview(null); if (x) place(x);

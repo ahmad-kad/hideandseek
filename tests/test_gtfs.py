@@ -1,4 +1,7 @@
 """GTFS import against two tiny synthetic feeds sharing a transfer station."""
+import lzma
+import os
+import sqlite3
 import datetime as dt
 import io
 import zipfile
@@ -60,6 +63,31 @@ ct1,08:01:00,08:01:00,lawr_n,2""",
     "calendar.txt": """service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
 c,1,1,1,1,1,1,1,20260101,20271231""",
 })
+
+
+def test_shipped_timetable_unpacks_once_and_again_when_replaced(tmp_path):
+    db = tmp_path / "m.gtfs.sqlite"
+    assert gtfs.open_db(db) is None
+    for n in (1, 2):
+        gtfs.packed_path(db).write_bytes(lzma.compress(b"" if n == 1 else _tiny_db(tmp_path)))
+        os.utime(gtfs.packed_path(db), (2e9 + n * 1e8,) * 2)
+        gtfs.unpack(db)
+        assert db.stat().st_size == (0 if n == 1 else len(_tiny_db(tmp_path)))
+    os.utime(db, (3e9,) * 2)
+    db.write_bytes(b"local edit")
+    os.utime(db, (3e9,) * 2)
+    gtfs.unpack(db)
+    assert db.read_bytes() == b"local edit"
+
+
+def _tiny_db(tmp_path) -> bytes:
+    path = tmp_path / "tiny.sqlite"
+    if not path.exists():
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE t(x)")
+        con.commit()
+        con.close()
+    return path.read_bytes()
 
 
 def test_gtfs_stations_lines_and_departures(tmp_path):

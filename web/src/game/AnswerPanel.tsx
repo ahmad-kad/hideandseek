@@ -1,6 +1,4 @@
-import { LineBadge } from "../common";
-import { CATEGORY_LABEL, dur, teamOf } from "../util";
-import { PastList } from "./shared";
+import { OpenAsk, PastList } from "./shared";
 
 export function AnswerPanel({ view, now, run, onPast, pastId }: any) {
   const r = view.round;
@@ -14,10 +12,7 @@ export function AnswerPanel({ view, now, run, onPast, pastId }: any) {
         const veto = hand?.cards.find((c: any) => c.def === "veto");
         const rnd = hand?.cards.find((c: any) => c.def === "randomize");
         return (
-          <div key={a.id} className={`qcard ${now > a.deadline ? "overdue" : ""}`}>
-            <div className="row"><LineBadge team={teamOf(view, a.team)} size={16} /><span className="formno">{CATEGORY_LABEL[a.category]}</span><span className="grow" />
-              <span className={`clock small-clock ${now > a.deadline ? "over" : ""}`}><span className="lbl">{now > a.deadline ? "Overdue" : "Due"}</span>{dur(Math.abs(a.deadline - now))}</span></div>
-            <div className="prompt">{a.prompt}</div>
+          <OpenAsk key={a.id} view={view} ask={a} now={now}>
             <div className="small muted">Reward {a.reward[0]}↓ {a.reward[1]}✓{a.times > 1 ? ` ×${a.times}` : ""}{now > a.deadline ? " · forfeited" : ""}</div>
             {a.suggested && a.category !== "photo" && <div className="suggest">Frozen map says <b>{a.suggested.label}</b></div>}
             <div className="btn-grid">
@@ -29,7 +24,7 @@ export function AnswerPanel({ view, now, run, onPast, pastId }: any) {
               {veto && <button className="chip danger" onClick={() => run({ type: "play", uid: veto.uid, ask: a.id }, "Vetoed").catch(() => {})}>Veto</button>}
               {rnd && <button className="chip" onClick={() => run({ type: "play", uid: rnd.uid, ask: a.id }, "Randomized").catch(() => {})}>Randomize</button>}
             </div>}
-          </div>
+          </OpenAsk>
         );
       })}
       <PastList view={view} asks={done} onPast={onPast} pastId={pastId} label="Answered" />

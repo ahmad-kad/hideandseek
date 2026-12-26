@@ -5,7 +5,7 @@ import MapView, { Basemap, Tool, loadBasemap, saveBasemap } from "./MapView";
 import { AppMark, Icon } from "./icons";
 import { useAlerts } from "./alerts";
 import { Heading, Role, initialScreen, screenReducer } from "./screen";
-import { clockTime, dur, fmtDist, forTravelMode, haversine, mapQuery, teamOf } from "./util";
+import { firstTime, clockTime, dur, fmtDist, forTravelMode, haversine, mapQuery, teamOf } from "./util";
 import { WeatherGrid, gradientUrl } from "./weatherLayer";
 import { setHoverPos, setHoverTract } from "./game/hoverStore";
 import { DensityLegend, WeatherLegend } from "./game/legends";
@@ -315,9 +315,7 @@ export default function Game({ game, session }: { game: any; session: Session })
 
   useEffect(() => {
     if (view.phase !== "finished") return;
-    const k = `hs-final-${view.id}`;
-    try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* private mode */ }
-    dispatch({ type: "showOverlay", overlay: "results" });
+    if (firstTime(`hs-final-${view.id}`)) dispatch({ type: "showOverlay", overlay: "results" });
   }, [view.phase]);
 
   const hiderTeam = r ? teamOf(view, r.hider) : null;
@@ -520,7 +518,6 @@ type RailItem = [string, string, JSX.Element, number?];
 const SHRINK_MIN = 0.01;          // under 1% is carve noise, not news
 const SHRINK_SHOW_MS = 2400;
 const isOverlay = (k: string): k is (typeof OVERLAY_KEYS)[number] => (OVERLAY_KEYS as readonly string[]).includes(k);
-const INTRO_MS = 7000;
 
 // One tap does the job and the tool switches itself off; the chip offers Cancel instead of Done.
 const ONE_SHOT_TOOLS = ["position", "station", "anchor", "preview-point", "preview-thermo"];
