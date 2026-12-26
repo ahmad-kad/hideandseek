@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, loadSessions, saveSession } from "./api";
+import { api, forgetSession, loadSessions, saveSession } from "./api";
 import { firstTime, stored, storedText, storeText } from "./util";
 import { codeFrom } from "./invite";
 import { Seg } from "./lobby/ui";
@@ -63,7 +63,7 @@ export default function Home({ missing, invite }: { missing?: boolean; invite?: 
   const [config, setConfig] = useState("");
   const [lobbies, setLobbies] = useState<any[]>([]);
   const toast = useToast();
-  const mine = loadSessions();
+  const [mine, setMine] = useState(loadSessions);
   const seats = Object.values(mine);
   const [splash, setSplash] = useState(() => !reducedMotion() && !stored(SPLASH_KEY, 0, () => sessionStorage));
 
@@ -157,6 +157,9 @@ export default function Home({ missing, invite }: { missing?: boolean; invite?: 
               <span className="who">{s.code} · saved on this device</span>
               <span className="row">
                 <button className="chip" onClick={() => { location.hash = `#/l/${s.lobby}`; }}>Return</button>
+                <button className="chip" title="Remove this seat from this device" onClick={() => {
+                  if (confirm("Remove this seat? You can't get back into it from this device.")) { forgetSession(s.lobby); setMine(loadSessions()); }
+                }}>Remove</button>
               </span>
             </div>
           ))}

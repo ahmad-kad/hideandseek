@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..units import fmt
-from .model import GameError, Hand, Round
+from .model import GameError, Hand, Round, clean_text
 
 
 class CursesMixin:
@@ -15,6 +15,7 @@ class CursesMixin:
         if d.get("blocks") and any(c["target"] == target and c["status"] in ("active", "proof") and c.get("blocks")
                                    for c in r.curses.values()):
             raise GameError("That team already has a blocking curse; only one at a time")
+        note = clean_text(cmd.get("note"))
         cost = d["cost"]
         others = [c for c in hand.cards if c["uid"] != card["uid"]]
         snap = self.snap
@@ -24,21 +25,21 @@ class CursesMixin:
         fizzle = None
         k = cost["kind"]
         if k == "discard":
-            to_discard = self._chosen_discards(cmd, card, cost["n"])
+            to_discard = self._chosen_discards(cmd, hand, card, cost["n"])
         elif k == "discard_hand":
             to_discard = [c["uid"] for c in others]
         elif k == "discard_type":
-            to_discard = list(cmd.get("uids", []))
+            to_discard = self._chosen_discards(cmd, hand, card, 1)
             defs = self.defs()
-            if len(to_discard) != 1 or defs[next(c for c in others if c["uid"] == to_discard[0])["def"]]["type"] != cost["type"]:
+            if defs[next(c for c in others if c["uid"] == to_discard[0])["def"]]["type"] != cost["type"]:
                 raise GameError(f"Discard one {cost['type']}")
         elif k == "discard_bonus_minutes":
-            to_discard = list(cmd.get("uids", []))
+            to_discard = self._chosen_discards(cmd, hand, card)
             defs = self.defs()
             mins = 0
             for u in to_discard:
-                c = next((c for c in others if c["uid"] == u), None)
-                if not c or defs[c["def"]]["type"] != "time_bonus":
+                c = next(c for c in others if c["uid"] == u)
+                if defs[c["def"]]["type"] != "time_bonus":
                     raise GameError("Discard time bonuses only")
                 mins += defs[c["def"]]["minutes"][size]
             if mins < cost["minutes"]:
@@ -98,10 +99,10 @@ class CursesMixin:
                          "cast_t": now, "blocks": d.get("blocks"),
                          "expires_t": now + 60 * d["duration_min"] if d.get("duration_min") else None,
                          "status": "active" if (d.get("blocks") or d.get("duration_min")) else "standing",
-                         "proof": None, "note": cmd.get("note", ""), "bans": bans}
+                         "proof": None, "note": note, "bans": bans}
         extra = f" Banned: {', '.join(self.q_by_id(b)['label'] for b in bans)}." if bans else ""
         self.emit(now, f"CURSE on {self.teams[target]['name']}: {d['name']}. {d['text']}{extra}"
-                  + (f" Hider note: {cmd['note']}" if cmd.get("note") else ""),
+                  + (f" Hider note: {note}" if note else ""),
                   vis=["hider", target], kind="curse", data={"curse": cid})
 
     def cmd_curse_proof(self, pid, cmd, now):
@@ -109,8 +110,8 @@ class CursesMixin:
         c = r.curses.get(cmd.get("curse"))
         if not c or c["target"] != m.team or c["status"] != "active":
             raise GameError("No such active curse on your team")
+        c["proof"] = clean_text(cmd.get("note")) or "done"
         c["status"] = "proof"
-        c["proof"] = str(cmd.get("note", ""))[:300] or "done"
         self.emit(now, f"{self.teams[m.team]['name']} submitted proof for {c['name']}: {c['proof']}",
                   vis=["hider", m.team], kind="curse", data={"curse": c["id"]})
 

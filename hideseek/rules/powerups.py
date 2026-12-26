@@ -1,7 +1,7 @@
 """The hider's hand: drawing, keeping and playing powerup cards."""
 from __future__ import annotations
 
-from .model import GameError, Round
+from .model import GameError, Hand, Round
 
 
 class PowerupsMixin:
@@ -54,7 +54,7 @@ class PowerupsMixin:
             hand.cards.append({"uid": self._next("c"), "def": target["def"]})
             return
         if "discard" in d:
-            uids = self._chosen_discards(cmd, card, d["discard"])
+            uids = self._chosen_discards(cmd, hand, card, d["discard"])
             self._spend(r, hand, card)
             self._discard(r, hand, uids)
             hand.cards.extend(self._draw(r, hand.key, d["draw"]))
@@ -87,10 +87,12 @@ class PowerupsMixin:
         raise GameError("Unknown powerup")
 
     @staticmethod
-    def _chosen_discards(cmd: dict, card: dict, n: int) -> list[str]:
-        uids = list(cmd.get("uids", []))
-        if len(uids) != n or card["uid"] in uids:
-            raise GameError(f"Choose {n} other card(s) to discard")
+    def _chosen_discards(cmd: dict, hand: Hand, card: dict, n: int | None = None) -> list[str]:
+        """The other cards in this hand picked to pay for `card`: `n` of them, or any number."""
+        uids = list(cmd.get("uids") or [])
+        others = {c["uid"] for c in hand.cards} - {card["uid"]}
+        if (n is not None and len(uids) != n) or len(set(uids)) != len(uids) or not set(uids) <= others:
+            raise GameError(f"Choose {n or 'any'} other card(s) from this hand to discard")
         return uids
 
     def _end_move(self, r: Round, now: float):

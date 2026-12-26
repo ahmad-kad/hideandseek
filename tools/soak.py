@@ -233,7 +233,7 @@ def run(args) -> None:
     print(f"code {version}", flush=True)
     start, hours0, n_new = time.time(), hours, 0
     seed = args.first_seed
-    with mp.get_context("fork").Pool(args.workers, initializer=_init_worker, maxtasksperchild=300) as pool, \
+    with mp.get_context("forkserver").Pool(args.workers, initializer=_init_worker, maxtasksperchild=300) as pool, \
             path.open("a") as f:
         while hours < args.hours:
             wait_for_memory()

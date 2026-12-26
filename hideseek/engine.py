@@ -23,7 +23,7 @@ from .rules.carving import CarvingMixin
 from .rules.curses import CursesMixin
 from .rules.model import (  # noqa: F401 - re-exported: callers import these from hideseek.engine
     CALIFORNIA, CAP_DEFAULT, HIDING_PERIOD, MIN_PLAY_AREA_M2, PRESETS, RAIL_ZONE_M, RULES_VERSION, SHARED_INCOME,
-    SURVIVOR_CACHE_SIZE, TEAM_SLOTS, TRAVEL_MODES, GameError, Hand, Matchup, Player, Round, clean_webhooks,
+    SURVIVOR_CACHE_SIZE, TEAM_SLOTS, TRAVEL_MODES, GameError, Hand, Matchup, Player, Round, clean_text, clean_webhooks,
     default_settings, normalize_play_bounds,
 )
 from .rules.positions import PositionsMixin
@@ -46,6 +46,9 @@ NUMBER_RANGES = {
 }
 OPTIONAL_NUMBERS = {"cap_minutes", "hiding_period_min", "move_minutes"}
 LIST_SETTINGS = ("packs", "profiles", "disabled_questions")
+OPTIONAL_LISTS = ("admin_layers", "custom_layers")      # None: every one the map has
+ZONE_RADIUS_RANGE_M = (10, 100_000)
+MAX_TEAM_PLAYERS = 6
 
 
 def _check_shapes(s: dict) -> None:
@@ -58,7 +61,7 @@ def _check_shapes(s: dict) -> None:
     cap = s.get("repeat_limit")
     if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= 9):
         raise GameError("Repeat limit is off, or 1 to 9 asks per question")
-    for key in LIST_SETTINGS:
+    for key in (*LIST_SETTINGS, *(k for k in OPTIONAL_LISTS if s.get(k) is not None)):
         if not isinstance(s.get(key), list) or not all(isinstance(x, str) for x in s[key]):
             raise GameError(f"{key} must be a list of names")
 
@@ -347,8 +350,8 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         if team is not None and team not in self.active_teams():
             raise GameError("No such team")
         p = self.players[pid]
-        if team and team != p.team and len(self.teams[team]["players"]) >= 6:
-            raise GameError("Team is full (6 max)")
+        if team and team != p.team and len(self.teams[team]["players"]) >= MAX_TEAM_PLAYERS:
+            raise GameError(f"Team is full ({MAX_TEAM_PLAYERS} max)")
         if p.team:
             self.teams[p.team]["players"].remove(pid)
         p.team = team
@@ -361,7 +364,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         tid = self.team_of(pid)
         if not tid:
             raise GameError("Join a team first")
-        self.teams[tid]["name"] = str(cmd.get("name", ""))[:24] or self.teams[tid]["name"]
+        self.teams[tid]["name"] = clean_text(cmd.get("name"), 24).strip() or self.teams[tid]["name"]
 
     def cmd_update_settings(self, pid, cmd, now):
         self._require_host(pid)
@@ -381,7 +384,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
             raise GameError("Bad size")
         if s["units"] not in ("us", "metric"):
             raise GameError("Bad units")
-        if not 2 <= int(s["teams"]) <= 4:
+        if s["teams"] not in (2, 3, 4) or not isinstance(s["teams"], int):
             raise GameError("2 to 4 teams")
         if s["location_mode"] not in ("honor", "live"):
             raise GameError("Bad location mode")
@@ -390,7 +393,8 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         if s.get("travel_mode", "transit") not in TRAVEL_MODES:
             raise GameError("Bad travel mode")
         if s.get("zone_radius"):
-            parse(s["zone_radius"])
+            if not ZONE_RADIUS_RANGE_M[0] <= parse(s["zone_radius"]) <= ZONE_RADIUS_RANGE_M[1]:
+                raise GameError("Zone radius is 10 m to 100 km")
         _check_shapes(s)
         s["webhooks"] = clean_webhooks(s.get("webhooks"))
         try:
@@ -414,7 +418,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         if not self.make_deck(settings=s, snap=snap)[0]:
             raise GameError("The deck has no cards")
         # drop players from teams that no longer exist
-        for tid in [x["id"] for x in TEAM_SLOTS[int(s["teams"]):]]:
+        for tid in [x["id"] for x in TEAM_SLOTS[s["teams"]:]]:
             for p in list(self.teams[tid]["players"]):
                 self.players[p].team = None
             self.teams[tid]["players"] = []
@@ -427,7 +431,7 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         """Fill every empty team with simulated players (sandbox/testing)."""
         self._require_host(pid)
         self._require_lobby()
-        per = int(cmd.get("per_team", 1))
+        per = min(int(cmd.get("per_team", 1)), MAX_TEAM_PLAYERS)
         for tid in self.active_teams():
             while len(self.teams[tid]["players"]) < per:
                 b = self.add_player(f"{self.teams[tid]['letter']}-bot{len(self.teams[tid]['players']) + 1}", is_bot=True)
@@ -542,11 +546,11 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
         return out
 
     def _discard(self, r: Round, hand: Hand, uids: list[str]):
+        held = {c["uid"]: c for c in hand.cards}
+        if len(set(uids)) != len(uids) or not set(uids) <= set(held):
+            raise GameError("Card not in hand")
         for u in uids:
-            c = next((c for c in hand.cards if c["uid"] == u), None)
-            if c is None:
-                raise GameError("Card not in hand")
-            self._spend(r, hand, c)
+            self._spend(r, hand, held[u])
 
     def _spend(self, r: Round, hand: Hand, card: dict):
         hand.cards.remove(card)

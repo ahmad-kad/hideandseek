@@ -11,7 +11,7 @@ from shapely.geometry import Point
 from ..geo import overlay
 from ..units import parse
 from ..weather import WeatherError, validate as validate_weather
-from .model import GameError
+from .model import GameError, clean_point, clean_text
 
 PREVIEW_SHAPE_PAD_M = 2000.0
 # Spots sampled for the advisor's share estimates: about +-2 points of share, enough to rank questions.
@@ -30,13 +30,17 @@ class PreviewsMixin:
     def preview(self, pid: str, qid: str, pos: list, extra: dict | None = None) -> dict:
         """What each possible answer would leave on *your* map. Uses only public map data."""
         snap = self.snap
-        extra = dict(extra or {})
-        before_ask = extra.pop("before_ask", None)
+        asked = extra or {}
+        extra = {k: asked[k] for k in ("start", "weather") if asked.get(k)}
+        before_ask = clean_text(asked.get("before_ask"))
         with self.lock:
             r = self.round
             q = self.q_by_id(qid)
-            if q["category"] == "radar" and q["distance"] is None:
-                extra["distance"] = parse(extra.get("distance") or "1mi")
+            past = self._past_ask(pid, before_ask, qid)
+            if past:
+                extra = dict(past["extra"])       # as it was asked: its own distance, start and weather
+            elif q["category"] == "radar" and q["distance"] is None:
+                extra["distance"] = parse(clean_text(asked.get("distance")) or "1mi")
             if q.get("source") == "weather":
                 try:
                     validate_weather(extra.get("weather"), q["kind"])
@@ -66,7 +70,8 @@ class PreviewsMixin:
                 start = extra.get("start") or (r.thermo.get(team) if r else None)
                 if not start:
                     raise GameError("Place a start point for the thermometer preview")
-                extra["start"] = start
+                extra["start"] = clean_point(start)
+        pos = clean_point(pos)
         seeker = snap.pt(*pos)
         # The same preview from the same spot on the same map is common (switching between
         # questions, re-renders): keep recent results. The carved map is matched by identity
@@ -85,6 +90,15 @@ class PreviewsMixin:
             if len(cache) > PREVIEW_CACHE_SIZE:
                 cache.pop(next(iter(cache)))
         return res
+
+    def _past_ask(self, pid: str, ask_id: str, qid: str) -> dict | None:
+        """The question being looked back at, unless it is a rival hunt's private one."""
+        r = self.round
+        a = r.asks.get(ask_id) if r else None
+        mine = r.matchups.get(self.team_of(pid)) if r else None
+        if not a or a["qid"] != qid or (mine and mine.carve_key != a["carve_key"]):
+            return None
+        return a
 
     def _preview(self, q: dict, qid: str, base, full, seeker, extra: dict, rad: float) -> dict:
         """Each outcome's `geojson` is what it leaves of `base` (your live map) and drives the counts;
@@ -150,6 +164,7 @@ class PreviewsMixin:
             area = self.play_geom()
             free_anchor = self.free_anchor
         snap = self.snap
+        start = clean_point(start)
         a = snap.pt(*start)
         d = q["distance"]
 
@@ -202,6 +217,7 @@ class PreviewsMixin:
             asked = {a["qid"] for a in (r.asks.values() if r else [])}
             thermo = r.thermo.get(team) if r else None
             catalog = self.catalog()
+        pos = clean_point(pos)
         seeker = snap.pt(*pos)
         # Repeat taps from the same spot on the same map get the same ranking back instantly.
         result_key = (round(pos[0], 5), round(pos[1], 5), limit, frozenset(asked), json.dumps(thermo))

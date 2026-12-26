@@ -7,6 +7,7 @@ import json as _json
 import logging
 import re
 import secrets
+import sqlite3
 import time
 import zlib
 
@@ -265,7 +266,12 @@ class Hub:
                 continue
             info["version"] = lobby.game.version
             try:
-                await ws.send_text(self._state_message(lobby, info, now))
+                text = self._state_message(lobby, info, now)
+            except Exception:  # noqa: BLE001 - a view that can't be built is a bug to log, not a dead socket
+                log.exception("view failed in %s", lobby.game.id)
+                continue
+            try:
+                await ws.send_text(text)
             except Exception:  # noqa: BLE001
                 dead.append(ws)
         for ws in dead:
@@ -336,24 +342,34 @@ class Hub:
             beat += 1
             clocks = []
             for lobby in list(self.lobbies.values()):
-                g = lobby.game
-                if self._due(lobby, beat):
-                    now = lobby.clock.now()
-                    try:
-                        with g.lock:
-                            g.tick(now)
-                            lobby.sim.step(now)
-                    except Exception:  # noqa: BLE001
-                        log.exception("tick failed in %s", g.id)
-                if g.phase == "playing" and beat % CLOCK_SAVE_EVERY == 0:
-                    clocks.append((g.id, lobby.clock.now(), lobby.clock.speed))
-                if lobby.sockets:
-                    await self.push(lobby, force=(beat % 5 == 0))
-                if (beat % 2 == 0 and len(g.log) > self.notifier.sent_upto.get(g.id, 0)
-                        and (g.settings.get("webhooks") or {})):
-                    asyncio.create_task(self.notifier.flush(g.id, g))
-                if beat % 2 == 0 and self.pusher.due(g):
-                    # a player with the app in front already got the in-page alert
-                    awake = {info["pid"] for info in lobby.sockets.values() if info.get("visible", True)}
-                    asyncio.create_task(self.pusher.flush(g, awake))
-            self.store.save_clocks(clocks)
+                try:
+                    clocks += await self._beat(lobby, beat)
+                except Exception:  # noqa: BLE001 - one game's trouble must not stop everyone's clock
+                    log.exception("beat failed in %s", lobby.game.id)
+            try:
+                self.store.save_clocks(clocks)
+            except sqlite3.Error:
+                log.exception("saving clocks failed")
+
+    async def _beat(self, lobby: Lobby, beat: int) -> list[tuple]:
+        """One second of one lobby: tick, push, notify. Returns its clock when it is due to be saved."""
+        g = lobby.game
+        if self._due(lobby, beat):
+            now = lobby.clock.now()
+            try:
+                with g.lock:
+                    g.tick(now)
+                    lobby.sim.step(now)
+            except Exception:  # noqa: BLE001 - still push, notify and save this lobby's clock
+                log.exception("tick failed in %s", g.id)
+        if lobby.sockets:
+            await self.push(lobby, force=(beat % 5 == 0))
+        if (beat % 2 == 0 and len(g.log) > self.notifier.sent_upto.get(g.id, 0)
+                and (g.settings.get("webhooks") or {})):
+            asyncio.create_task(self.notifier.flush(g.id, g))
+        if beat % 2 == 0 and self.pusher.due(g):
+            # a player with the app in front already got the in-page alert
+            awake = {info["pid"] for info in lobby.sockets.values() if info.get("visible", True)}
+            asyncio.create_task(self.pusher.flush(g, awake))
+        due = g.phase == "playing" and beat % CLOCK_SAVE_EVERY == 0
+        return [(g.id, lobby.clock.now(), lobby.clock.speed)] if due else []

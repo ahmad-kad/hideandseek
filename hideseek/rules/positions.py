@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from ..units import fmt
-from .model import GameError, Round
+from .model import GameError, Round, clean_point
 
 TRAIL_STEP_M = 40.0        # GPS jitter below this is not movement
 TRAIL_MAX_POINTS = 2000    # per team per round; past this every other interior point is dropped
@@ -23,7 +23,7 @@ class PositionsMixin:
 
     def cmd_set_position(self, pid, cmd, now):
         r = self._round_playing()
-        lon, lat = float(cmd["lon"]), float(cmd["lat"])
+        lon, lat = clean_point((cmd["lon"], cmd["lat"]))
         t = self.team_of(pid)
         snap = self.snap
         if t == r.hider:
@@ -91,13 +91,14 @@ class PositionsMixin:
             pt = cmd.get("point") or r.hider_pos
             if not pt:
                 raise GameError("Tap the map to place your zone centre")
+            pt = clean_point(pt)
             if not self.play_geom().covers(snap.pt(*pt)):
                 raise GameError("Your zone centre must be inside the play bounds")
             if r.hider_pos and self.settings["location_mode"] == "live":
                 d = snap.pt(*r.hider_pos).distance(snap.pt(*pt))
                 if d > self.zone_radius():
                     raise GameError("Be inside the zone you commit to")
-            self._commit(r, None, now, point=[float(pt[0]), float(pt[1])])
+            self._commit(r, None, now, point=pt)
             return self._settle_move(r, now)
         sid = cmd.get("station")
         if sid not in snap.stations:

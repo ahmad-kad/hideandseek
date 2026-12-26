@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Session, forgetSession, loadSessions, useGame } from "./api";
+import { Session, loadSessions, useGame } from "./api";
 import { codeFrom } from "./invite";
 import Home from "./Home";
 
@@ -36,7 +36,6 @@ export default function App() {
   const session: Session | null = useMemo(() => (lobbyId ? loadSessions()[lobbyId] || null : null), [lobbyId]);
   const game = useGame(session);
 
-  useEffect(() => { if (game.refused && lobbyId) forgetSession(lobbyId); }, [game.refused]);
 
   if (!lobbyId || !session || game.refused) return <Home key={invite} missing={!!lobbyId} invite={invite} />;
   if (!game.view) return <Waiting text="Connecting to the game…" />;

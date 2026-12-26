@@ -5,9 +5,53 @@ import secrets
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+import shapely
+
 
 class GameError(Exception):
     """A rejected command. The message is shown to the player."""
+
+
+MAX_SHAPE_POINTS = 5000
+SHAPE_KINDS = {"Point", "LineString", "Polygon", "MultiPolygon"}
+
+
+def clean_point(raw) -> list[float]:
+    """A [lon, lat] from a player. Anything else is refused here: a stored bad point would fail every
+    later map and view, for the whole table and on every restart."""
+    if not isinstance(raw, (list, tuple)) or len(raw) < 2:
+        raise GameError("A position is a longitude and a latitude")
+    lon, lat = _as_num(raw[0], "Longitude"), _as_num(raw[1], "Latitude")
+    if not (-180 <= lon <= 180 and -90 < lat < 90):
+        raise GameError("That position is not on the map")
+    return [lon, lat]
+
+
+def clean_shape(raw, kinds: set[str] = SHAPE_KINDS) -> dict:
+    """A drawn GeoJSON geometry that every later overlay can use."""
+    from shapely.geometry import shape
+
+    try:
+        if raw["type"] not in kinds:
+            raise ValueError(raw["type"])
+        geom = shape(raw)
+        points = shapely.get_coordinates(geom)
+    except Exception as e:  # noqa: BLE001 - shapely raises many types for malformed input
+        raise GameError("That drawing isn't a usable shape") from e
+    if not 0 < len(points) <= MAX_SHAPE_POINTS:
+        raise GameError("That drawing has too many points" if len(points) else "That drawing is empty")
+    for lon, lat in points.tolist():
+        clean_point((lon, lat))
+    return {"type": raw["type"], "coordinates": raw["coordinates"]}
+
+
+def clean_text(raw, limit: int = 300) -> str:
+    """Player-typed text. Browsers can't show a list or an object where they expect words."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, (str, int, float)):
+        raise GameError("That should be text")
+    return str(raw)[:limit]
 
 
 TEAM_SLOTS = [

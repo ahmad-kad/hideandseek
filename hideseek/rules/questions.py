@@ -5,7 +5,10 @@ from typing import Any
 
 from ..units import fmt, parse
 from ..weather import WeatherError, validate as validate_weather
-from .model import SHARED_INCOME, GameError, Hand, Round
+from .model import SHARED_INCOME, GameError, Hand, Round, clean_point, clean_text
+
+
+RADAR_RANGE_M = (1.0, 500_000.0)       # what a custom radar may ask
 
 
 class QuestionsMixin:
@@ -16,7 +19,7 @@ class QuestionsMixin:
         pos = cmd.get("pos") or r.positions.get(m.team)
         if not pos:
             raise GameError("Set your position first")
-        r.thermo[m.team] = list(pos)
+        r.thermo[m.team] = clean_point(pos)
         self.emit(now, f"{self.teams[m.team]['name']} started a thermometer.", vis=["hider", m.team], kind="question")
 
     def cmd_ask(self, pid, cmd, now):
@@ -40,10 +43,12 @@ class QuestionsMixin:
         pos = cmd.get("pos") or r.positions.get(m.team)
         if not pos:
             raise GameError("Set your position first")
-        r.positions[m.team] = list(pos)
+        pos = clean_point(pos)
         extra: dict[str, Any] = {}
         if q["category"] == "radar" and q["distance"] is None:
             extra["distance"] = parse(cmd.get("distance", ""))
+            if not RADAR_RANGE_M[0] <= extra["distance"] <= RADAR_RANGE_M[1]:
+                raise GameError("Pick a radar between 1 m and 500 km")
         if q.get("source") == "weather":
             # the server attaches the live grid; a replay reads it back from the log
             try:
@@ -61,6 +66,7 @@ class QuestionsMixin:
         elif m.team in r.thermo:
             r.thermo.pop(m.team)
             self.emit(now, "Thermometer cancelled by asking another question.", vis=["hider", m.team], kind="question")
+        r.positions[m.team] = pos             # only once nothing can refuse the question
         times = book["asked"].get(q["id"], 0) + 1
         book["asked"][q["id"]] = times
         a = self._new_ask(r, m, q, pos, extra, times, now)
@@ -99,11 +105,11 @@ class QuestionsMixin:
         if not a or a["status"] != "open":
             raise GameError("No such open question")
         sug = self.suggested_answer(r, a)
-        value = cmd.get("value")
-        label = cmd.get("label")
+        value = clean_text(cmd.get("value")) or None
+        label = clean_text(cmd.get("label"))
         if a["q"]["category"] == "photo":
             value = value or "photo"
-            label = label or cmd.get("note") or "Photo sent"
+            label = label or clean_text(cmd.get("note")) or "Photo sent"
         elif value is None:
             if sug is None:
                 raise GameError("No position for the hider; pick an answer")
@@ -167,9 +173,9 @@ class QuestionsMixin:
         hand.credit -= earned
         return earned
 
-    def _fit_hand(self, r: Round, hand: Hand, incoming: list[dict], replace: list[str] | None) -> None:
-        """Add cards. Past the hand limit, each new card replaces one already held."""
-        replace = list(replace or [])
+    @staticmethod
+    def _check_fit(hand: Hand, incoming: list[dict], replace: list[str]) -> None:
+        """Past the hand limit, each new card must replace one already held."""
         room = hand.limit - len(hand.cards)
         overflow = max(0, len(incoming) - room)
         if len(replace) != overflow or len(set(replace)) != len(replace):
@@ -179,9 +185,6 @@ class QuestionsMixin:
         held = {c["uid"] for c in hand.cards}
         if not set(replace) <= held:
             raise GameError("Replace cards from this hand")
-        if replace:
-            self._discard(r, hand, replace)
-        hand.cards.extend(incoming)
 
     def cmd_keep(self, pid, cmd, now):
         r = self._require_hider(pid)
@@ -191,10 +194,13 @@ class QuestionsMixin:
         if len(keep_ids) > pend["keep"] or len(keep_ids) != len(set(keep_ids)) or not set(keep_ids) <= {c["uid"] for c in pend["cards"]}:
             raise GameError(f"Keep at most {pend['keep']}")
         kept = [c for c in pend["cards"] if c["uid"] in keep_ids]
+        replace = list(cmd.get("replace") or [])
+        self._check_fit(hand, kept, replace)
         for c in pend["cards"]:
             if c["uid"] not in keep_ids:
                 r.decks[hand.key].discard.append(c["def"])
-        self._fit_hand(r, hand, kept, cmd.get("replace"))
+        self._discard(r, hand, replace)
+        hand.cards.extend(kept)
         hand.pending.remove(pend)
 
     def _find_pending_hand(self, r: Round, draw_id: str) -> Hand:

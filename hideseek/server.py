@@ -30,6 +30,7 @@ log = logging.getLogger("hideseek")
 ADVISE_MAX_ROWS = 300       # more than any catalog holds
 AUTH_TIMEOUT_S = 5
 WS_REFUSED = 4403
+WS_TOO_SLOW = 4408
 NO_CACHE = {"Cache-Control": "no-cache"}
 STARTED = time.time()
 
@@ -299,6 +300,9 @@ async def _run_command(lobby: Lobby, pid: str, cmd) -> str | None:
         return str(e)
     except (AttributeError, KeyError, ValueError, TypeError) as e:
         return f"Bad command: {e}"
+    except Exception:  # noqa: BLE001 - one odd command must not drop the player's connection
+        log.exception("command failed in %s: %s", lobby.game.id, cmd)
+        return "That didn't work. The host's server log says why."
 
 
 @app.websocket("/ws/{key}")
@@ -312,7 +316,9 @@ async def ws_endpoint(ws: WebSocket, key: str):
         lobby, pid = seat(key, str(hello.get("token") or ""))
     except WebSocketDisconnect:
         return
-    except (TimeoutError, asyncio.TimeoutError, ValueError, KeyError, HTTPException):
+    except (TimeoutError, asyncio.TimeoutError):
+        return await ws.close(code=WS_TOO_SLOW)      # a weak signal, not a bad seat: the app tries again
+    except (ValueError, KeyError, HTTPException):
         return await ws.close(code=WS_REFUSED)
     game = lobby.game
     sandbox_host = game.sandbox and pid == game.host_id

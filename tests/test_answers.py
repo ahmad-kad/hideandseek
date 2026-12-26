@@ -6,6 +6,8 @@ from hideseek.engine import Game
 from hideseek.geo import load_map
 from hideseek.views import _options
 
+from .test_engine import new_game, to_seeking
+
 
 def _tentacles_ask(g: Game, pos):
     snap = g.snap
@@ -79,3 +81,22 @@ def test_batch_answers_match_the_single_answer_on_edges_ties_and_a_committed_sta
     assert snap.measure_distance("rail_station", None, spot) > 0
     assert snap.answer(q, spot, spot, {})["value"] == "further"
     assert _many(snap, q, spot, spot) == "further"
+
+
+def test_looking_back_at_a_custom_radar_uses_the_distance_asked():
+    g = new_game()
+    now = to_seeking(g)
+    seeker = next(p.id for p in g.players.values() if p.team in g.round.matchups)
+    g.handle(seeker, {"type": "ask", "qid": "radar.custom", "distance": "2mi"}, now)
+    ask = next(iter(g.round.asks.values()))
+    back = g.preview(seeker, "radar.custom", ask["pos"], {**ask["extra"], "before_ask": ask["id"]})
+    assert back["shape"] == g.preview(seeker, "radar.custom", ask["pos"], {"distance": "2mi"})["shape"]
+
+
+def test_a_rival_hunts_question_stays_private():
+    g = new_game("three_hunts")
+    now = to_seeking(g)
+    a, b = [next(p.id for p in g.players.values() if p.team == t) for t in list(g.round.matchups)[:2]]
+    g.handle(a, {"type": "ask", "qid": "radar.custom", "distance": "2mi"}, now)
+    ask = next(iter(g.round.asks))
+    assert g._past_ask(a, ask, "radar.custom") and g._past_ask(b, ask, "radar.custom") is None

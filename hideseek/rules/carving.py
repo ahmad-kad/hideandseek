@@ -1,7 +1,9 @@
 """Manual carves on a team's map, and the team's shared drawings."""
 from __future__ import annotations
 
-from .model import GameError, Round
+from shapely.geometry import shape
+
+from .model import GameError, Round, _as_num, clean_shape, clean_text
 
 
 class CarvingMixin:
@@ -9,9 +11,9 @@ class CarvingMixin:
 
     def cmd_manual_carve(self, pid, cmd, now):
         r, m = self._require_seeker(pid)
-        poly = cmd.get("polygon")
-        if not poly:
-            raise GameError("Draw a polygon")
+        poly = clean_shape(cmd.get("polygon"), {"Polygon", "MultiPolygon"})
+        if not shape(poly).is_valid:
+            raise GameError("That outline crosses itself; draw it again")
         r.carves[m.carve_key].append({"manual": poly, "team": m.team})
         self._region_cache.pop(m.carve_key, None)
 
@@ -50,18 +52,21 @@ class CarvingMixin:
         team = self.team_of(pid)
         if not team:
             raise GameError("Spectators can't draw")
-        notes = r.notes.setdefault(team, [])
+        notes = r.notes.get(team, [])
         op = cmd.get("op")
         if op == "add":
-            f = cmd.get("feature") or {}
-            if f.get("type") != "Feature" or not f.get("geometry"):
+            f = cmd.get("feature")
+            if not isinstance(f, dict):
                 raise GameError("Bad drawing")
+            props = f.get("properties") or {}
+            style = {k: clean_text(props[k], 80) for k in ("kind", "label", "color") if props.get(k) is not None}
+            if props.get("radius") is not None:
+                style["radius"] = _as_num(props["radius"], "Radius")
             if len(notes) >= 300:
                 raise GameError("Too many drawings; clear some")
-            f = {"type": "Feature", "geometry": f["geometry"],
-                 "properties": {**{k: v for k, v in (f.get("properties") or {}).items() if k in ("kind", "label", "color", "radius")},
-                                "id": self._next("n"), "by": self.players[pid].name}}
-            notes.append(f)
+            geometry = clean_shape(f.get("geometry"))
+            r.notes[team] = [*notes, {"type": "Feature", "geometry": geometry, "properties": {
+                **style, "id": self._next("n"), "by": self.players[pid].name}}]
         elif op == "remove":
             r.notes[team] = [f for f in notes if f["properties"]["id"] != cmd.get("id")]
         elif op == "clear":
