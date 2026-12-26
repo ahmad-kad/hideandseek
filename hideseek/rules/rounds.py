@@ -182,7 +182,10 @@ class RoundsMixin:
     def cmd_set_speed(self, pid, cmd, now):
         if not self.sandbox or pid != self.host_id:
             raise GameError("Sandbox host only")
-        self.note_speed(float(cmd["speed"]), now)
+        speed = float(cmd["speed"])
+        if not 0.1 <= speed <= 600:
+            raise GameError("Speed 0.1–600")
+        self.note_speed(speed, now)
 
     def note_speed(self, speed: float, now: float) -> None:
         """Keep an open answer window the same length in real time when the sandbox clock changes."""

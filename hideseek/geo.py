@@ -514,7 +514,13 @@ class Snapshot:
         return tuple(out)
 
     def nearest_station(self, p: Point) -> str:
-        return min(self.station_pt, key=lambda s: self.station_pt[s].distance(p))
+        sids, _ = self._station_index()
+        return sids[int(self._nearest_station_indexes([p])[0])]
+
+    def _hider_station(self, p: Point, extra: dict) -> str:
+        """Committed station when the hider has one, otherwise the station nearest `p`."""
+        hs = extra.get("hider_station")
+        return hs if hs in self.stations else self.nearest_station(p)
 
     def admin_at(self, level: str, p: Point):
         for rid, name, poly in self.admin[level]:
@@ -539,28 +545,48 @@ class Snapshot:
     def measure_distance(self, kind: str, layer: str | None, p: Point) -> float:
         """Distance from `p` to a measuring target; the same value as measure_geom(...).distance(p),
         found through the piece index instead of scanning every vertex of the merged shape."""
-        _, dist = self._distance_index(kind, layer).query_nearest(p, all_matches=False, return_distance=True)
-        return float(dist[0]) if len(dist) else math.inf
+        return float(self.measure_distance_many(kind, layer, [p])[0])
+
+    def measure_distance_many(self, kind: str, layer: str | None, pts) -> np.ndarray:
+        """`measure_distance` for each point. Missing targets read as infinite."""
+        pts = np.asarray(pts)
+        out = np.full(len(pts), np.inf)
+        if not len(pts):
+            return out
+        tree = self._distance_index(kind, layer)
+        if not len(tree.geometries):
+            return out
+        # Array queries return shape (2, n): input index, then tree index.
+        idx, dist = tree.query_nearest(pts, all_matches=False, return_distance=True)
+        out[np.asarray(idx[0], dtype=int)] = dist
+        return out
+
+    def _line_source(self, kind: str, layer: str | None):
+        """Raw line pieces a measuring question measures to. Borders keep each outline separate."""
+        if kind == "coastline":
+            return self.coastline
+        if kind == "water":
+            return [w.boundary for w in self.water]
+        if kind == "river":
+            return self.rivers
+        if kind == "infra_line":
+            return self.infra_lines[layer]
+        if kind == "admin_border":
+            lvl = layer if layer in self.admin else next(iter(self.admin))
+            return [poly.boundary for _, _, poly in self.admin[lvl]]
+        raise ValueError(kind)
 
     def _measure_geom(self, kind: str, layer: str | None):
         if kind == "poi":
             return unary_union(self.poi_geom[layer])
         if kind == "rail_station":
             return unary_union(list(self.station_pt.values()))
-        if kind == "coastline":
-            return unary_union(self.coastline)
-        if kind == "water":
-            return unary_union([w.boundary for w in self.water])
-        if kind == "river":
-            return unary_union(self.rivers)
-        if kind == "infra_line":
-            return unary_union(self.infra_lines[layer])
+        src = self._line_source(kind, layer)
         if kind == "admin_border":
             from shapely.ops import linemerge
-            lvl = layer if layer in self.admin else next(iter(self.admin))
-            edges = unary_union([poly.boundary for _, _, poly in self.admin[lvl]])
+            edges = unary_union(src)
             return linemerge(edges) if edges.geom_type == "MultiLineString" else edges
-        raise ValueError(kind)
+        return unary_union(src)
 
     def _zone_set(self, radius: float):
         """(station ids, zone discs, STRtree over the discs) for one zone radius."""
@@ -638,11 +664,11 @@ class Snapshot:
             elif kind == "admin":
                 same = self.admin_at(q["layer"], hider)[0] == self.admin_at(q["layer"], seeker)[0]
             elif kind == "transit_line":
-                hs = extra.get("hider_station") or self.nearest_station(hider)
+                hs = self._hider_station(hider, extra)
                 ss = self.nearest_station(seeker)
                 same = bool(self.station_lines[hs] & self.station_lines[ss])
             elif kind == "station_name_length":
-                hs = extra.get("hider_station") or self.nearest_station(hider)
+                hs = self._hider_station(hider, extra)
                 ss = self.nearest_station(seeker)
                 a, b = len(self.stations[hs]["name"]), len(self.stations[ss]["name"])
                 return {"value": "same" if a == b else ("longer" if a > b else "shorter"),
@@ -707,6 +733,21 @@ class Snapshot:
             self._near["station_tree"] = (sids, shapely.STRtree(list(self.station_pt.values())))
         return self._near["station_tree"]
 
+    def _nearest_station_indexes(self, pts) -> np.ndarray:
+        """Index into `_station_index` of the nearest station. Equal distances keep the earlier station,
+        the same station `min(..., key=distance)` returns."""
+        sids, tree = self._station_index()
+        pts = np.asarray(pts)
+        out = np.full(len(pts), -1, dtype=int)
+        if not len(pts) or not sids:
+            return out
+        inp, idx = tree.query_nearest(pts, all_matches=True)
+        order = np.lexsort((idx, inp))
+        inp, idx = inp[order], idx[order]
+        first = np.r_[True, inp[1:] != inp[:-1]]
+        out[inp[first]] = idx[first]
+        return out
+
     def _distance_index(self, kind: str, layer: str | None):
         """STRtree over small pieces of a measuring target, so distances from many points are cheap."""
         key = ("dist_tree", kind, layer)
@@ -719,19 +760,7 @@ class Snapshot:
             else:
                 # raw outlines, not the merged measure_geom: a shared border listed twice changes no
                 # distance or buffer, and skipping the union saves seconds on district maps
-                if kind == "coastline":
-                    src = self.coastline
-                elif kind == "water":
-                    src = [w.boundary for w in self.water]
-                elif kind == "river":
-                    src = self.rivers
-                elif kind == "infra_line":
-                    src = self.infra_lines[layer]
-                elif kind == "admin_border":
-                    lvl = layer if layer in self.admin else next(iter(self.admin))
-                    src = [poly.boundary for _, _, poly in self.admin[lvl]]
-                else:
-                    raise ValueError(kind)
+                src = self._line_source(kind, layer)
                 parts = []
                 for part in shapely.get_parts(shapely.get_parts(np.array(src, dtype=object))):
                     c = shapely.get_coordinates(part)
@@ -823,19 +852,22 @@ class Snapshot:
                 mine = self.nearest(q["layer"], seeker)[0]
                 return np.where(self.nearest_many(q["layer"], pts) == mine, "yes", "no")
             if kind == "admin":
-                # A prepared polygon answers point-in-polygon from its own edge index; districts have
-                # tens of thousands of vertices, so this is ~100x faster than testing each pair.
+                # A prepared polygon answers from its own edge index; districts have tens of thousands
+                # of vertices, so this is ~100x faster than testing each pair.
+                # `covers` matches `admin_at`: a point on the boundary belongs to the region.
                 # (Overlapping districts, where `admin_at` takes the first, are rare enough to ignore.)
                 _, _, poly = self.admin_at(q["layer"], seeker)
                 with _PREPARED_LOCK:
                     shapely.prepare(poly)
-                    inside = shapely.contains_xy(poly, xs, ys)
+                    inside = np.asarray(shapely.covers(poly, np.asarray(pts)), dtype=bool)
                 return np.where(inside, "yes", "no")
             if kind in ("transit_line", "station_name_length"):
-                sids, tree = self._station_index()
-                inp, idx = tree.query_nearest(pts, all_matches=False)
-                hs = np.empty(len(pts), dtype=int)
-                hs[inp] = idx
+                sids, _ = self._station_index()
+                forced = extra.get("hider_station")
+                if forced in self.stations:
+                    hs = np.full(len(pts), sids.index(forced), dtype=int)
+                else:
+                    hs = self._nearest_station_indexes(pts)
                 ss = self.nearest_station(seeker)
                 if kind == "transit_line":
                     share = self.station_lines[ss]
@@ -860,11 +892,12 @@ class Snapshot:
             mine = self.elevation_at(seeker)
             return np.where(self.elev.at_many(lon, lat) < mine, "closer", "further")
         if cat == "measuring":
-            # "closer" = within the seekers' distance of the target
+            # "closer" means strictly nearer than the seekers. The same distance is "further".
             mine = self.measure_distance(kind, q.get("layer"), seeker)
             if mine <= 0:
                 return np.full(len(pts), "further")
-            return np.where(self.within_many(kind, q.get("layer"), xs, ys, pts, mine), "closer", "further")
+            closer = self.measure_distance_many(kind, q.get("layer"), pts) < mine
+            return np.where(closer, "closer", "further")
         if cat == "tentacles":
             reach = q["reach"]
             out = np.full(len(pts), "out", dtype=object)
@@ -1048,11 +1081,17 @@ class Snapshot:
             return [("closer", "Closer"), ("further", "Further")]
         if cat == "matching":
             if q["kind"] == "station_name_length":
-                return [("same", "Same length"), ("longer", "Longer"), ("shorter", "Shorter")]
+                return [("same", "Same length"), ("longer", "No, longer"), ("shorter", "No, shorter")]
             return [("yes", "Yes"), ("no", "No")]
         if cat == "tentacles":
-            out = [(str(i), self.pois[q["layer"]][i]["name"]) for i in self.within_reach(q["layer"], seeker, q["reach"])]
+            idxs = self.within_reach(q["layer"], seeker, q["reach"])
+            out = [(str(i), self.pois[q["layer"]][i]["name"]) for i in idxs]
+            if not idxs:
+                # a hider within reach has nothing to name: the question is void (answer agrees)
+                out.append(("null", "Nothing in reach of the seekers"))
             return out + [("out", "Out of reach")]
+        if cat == "photo":
+            return [("photo", "Photo sent"), ("cannot", "I cannot answer")]
         return []
 
     def describe_seeker_side(self, q: dict, seeker: Point, units: str = "metric", extra: dict | None = None) -> str | None:
@@ -1317,5 +1356,16 @@ def load_map(map_id: str) -> Snapshot:
 
 
 def reload_map(map_id: str) -> None:
-    """Forget the cached snapshot (after its place layers change). Running games keep their pinned copy."""
+    """Forget cached map data after the snapshot or its side files change. Running games keep their pinned copy."""
     _CACHE.pop(map_id, None)
+    _ELEV.pop(map_id, None)
+    _POP.pop(map_id, None)
+    for path in [p for p in _LIST_CACHE if p.name.startswith(f"{map_id}.")]:
+        _LIST_CACHE.pop(path, None)
+
+
+def persist_map(map_id: str, raw: dict, backup: bool = False) -> Path:
+    """Write a snapshot and drop every cache that was built from the previous file."""
+    path = write_map(map_id, raw, backup=backup)
+    reload_map(map_id)
+    return path

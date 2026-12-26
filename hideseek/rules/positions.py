@@ -77,7 +77,7 @@ class PositionsMixin:
         if r.state == "over" or t == r.hider or t not in r.matchups:
             teams = list(r.trails)
         else:
-            vis = r.seekers if self.settings["answer_visibility"] == "broadcast" else [t]
+            vis = self.seeker_audience(t)
             teams = [x for x in r.trails if x in vis]
         return {"round": r.idx, "teams": {x: {"path": [p[:2] for p in r.trails[x]], **self.trail_stats(r, x, now)}
                                           for x in teams}}

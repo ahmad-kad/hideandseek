@@ -13,14 +13,13 @@ from __future__ import annotations
 import sys
 
 from hideseek.data.questions import INFRA_LAYERS
-from hideseek.geo import read_map, reload_map, write_map
+from hideseek.geo import persist_map, read_map
 from hideseek.osm_build import overpass_fetch
 from hideseek.osm_places import add_infra_lines, add_places
 
 
 def _save(map_id: str, raw: dict, log, backup: bool) -> None:
-    f = write_map(map_id, raw, backup=backup)
-    reload_map(map_id)
+    f = persist_map(map_id, raw, backup=backup)
     log(f"Wrote {f.name} ({f.stat().st_size // 1024} KB)")
 
 

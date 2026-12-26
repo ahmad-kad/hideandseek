@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 
-from hideseek.geo import read_map, reload_map, write_map
+from hideseek.geo import persist_map, read_map
 from hideseek.osm_build import overpass_fetch
 from hideseek.osm_places import add_places
 
@@ -19,8 +19,7 @@ def main(map_id: str, layers: list[str] | None = None):
     raw = read_map(map_id)
     print(f"Adding OpenStreetMap places to {raw['name']}…", flush=True)
     out = add_places(raw, overpass_fetch, log=lambda m: print(m, flush=True), layers=layers)
-    f = write_map(map_id, out, backup=True)
-    reload_map(map_id)
+    f = persist_map(map_id, out, backup=True)
     print(f"Wrote {f.name} ({f.stat().st_size // 1024} KB)")
 
 

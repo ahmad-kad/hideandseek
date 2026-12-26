@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { useToast } from "../common";
+import { isHost } from "../util";
 import { Icon } from "../icons";
 import { alertsEnabled, setAlertsEnabled } from "../alerts";
 import { PushState, disablePush, enablePush, pushState } from "../push";
@@ -49,7 +51,7 @@ function LockScreenAlerts({ session }: any) {
 export function GameMenu({ view, role, run, dismiss, session }: any) {
   const [open, setOpen, wrap] = useDismiss(dismiss);
   const seeking = view.round?.state === "seeking";
-  const isHost = view.real_pid === view.host || view.me?.id === view.host;
+  const host = isHost(view);
   const [alerts, setAlerts] = useState(alertsEnabled);
   return (
     <div className="menu-wrap" ref={wrap}>
@@ -58,7 +60,7 @@ export function GameMenu({ view, role, run, dismiss, session }: any) {
         <div className="menu">
           {role === "hider" && seeking && <HiderCalls view={view} run={run} compact onDone={() => setOpen(false)} />}
           {role === "seeker" && seeking && <span className="small muted">The hider confirms who found them; the first find ends every hunt.</span>}
-          {isHost && <button className="danger" onClick={() => { if (confirm("End the game for everyone?")) run({ type: "end_game" }, "Game ended").then(() => setOpen(false)).catch(() => {}); }}>End the game</button>}
+          {host && <button className="danger" onClick={() => { if (confirm("End the game for everyone?")) run({ type: "end_game" }, "Game ended").then(() => setOpen(false)).catch(() => {}); }}>End the game</button>}
           <button role="switch" aria-checked={alerts} onClick={() => { setAlertsEnabled(!alerts); setAlerts(!alerts); }}>
             Sound and alerts: {alerts ? "On" : "Off"}</button>
           <LockScreenAlerts session={session} />
@@ -105,7 +107,8 @@ export function LocateMenu({ myPos, zone, mapData, onFocus, dismiss }: any) {
 export function DevMenu({ view, session, viewAs, run, dismiss }: any) {
   const [open, setOpen, wrap] = useDismiss(dismiss);
   if (!(view.sandbox && view.real_pid === view.host)) return <span className="hud-code">{view.code}</span>;
-  const setClock = (body: any) => api(`/api/lobbies/${view.id}/clock`, { token: session.token, ...body }).catch(() => {});
+  const toast = useToast();
+  const setClock = (body: any) => api(`/api/lobbies/${view.id}/clock`, { token: session.token, ...body }).catch(toast.error);
   return (
     <div className="menu-wrap" ref={wrap}>
       <button className="chip hud-chip" onClick={() => setOpen(!open)}>{Icon.gear} <span className="hide-sm">Sandbox · </span>{view.speed}×</button>

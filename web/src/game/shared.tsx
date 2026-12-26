@@ -45,6 +45,31 @@ export function guideOf(q: any) {
   return g;
 }
 
+const LIVE_VALUES = new Set(["hit", "hotter", "closer", "yes", "same"]);
+const MISS_VALUES = new Set(["miss", "colder", "further", "no"]);
+
+export function splitSides(outcomes: any[], answer?: string) {
+  if (!outcomes?.length) return { live: null, miss: null, missLive: null, liveLabel: "", missLabel: "" };
+  const live = (answer && outcomes.find((o) => o.value === answer))
+    || outcomes.find((o) => LIVE_VALUES.has(o.value)) || outcomes[0];
+  const miss = outcomes.find((o) => o !== live && (answer ? true : MISS_VALUES.has(o.value)))
+    || outcomes.find((o) => o !== live) || null;
+  // The struck-out side spans every zone in play, not just what is still live.
+  return { live: live?.geojson || null, miss: miss?.cut || miss?.geojson || null, missLive: miss?.geojson || null,
+           liveLabel: live?.label || "", missLabel: miss?.label || "" };
+}
+
+export function geomSpan(geom: any) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const walk = (c: any) => {
+    if (!c) return;
+    if (typeof c[0] === "number") { minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]); minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]); }
+    else if (Array.isArray(c)) c.forEach(walk);
+  };
+  walk(geom?.coordinates);
+  return isFinite(minX) ? Math.max(maxX - minX, maxY - minY) : Infinity;
+}
+
 export function rangeMetres(text: string, units: string): number | null {
   const n = parseFloat(text);
   if (!isFinite(n) || n <= 0) return null;

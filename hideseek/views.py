@@ -78,33 +78,8 @@ def _ask_view(game: Game, r: Round, a: dict, hider: bool) -> dict:
 
 
 def _options(game: Game, a: dict) -> list[dict]:
-    cat = a["q"]["category"]
-    if a["q"].get("source") in ("weather", "population") or cat == "weather":
-        snap = game.snap
-        return [{"value": v, "label": lab} for v, lab in snap.outcomes(a["q"], snap.pt(*a["pos"]), a["extra"])]
-    if cat == "radar":
-        return [{"value": "hit", "label": "Hit"}, {"value": "miss", "label": "Miss"}]
-    if cat == "thermometer":
-        return [{"value": "hotter", "label": "Hotter"}, {"value": "colder", "label": "Colder"}]
-    if cat == "measuring":
-        return [{"value": "closer", "label": "Closer"}, {"value": "further", "label": "Further"}]
-    if cat == "matching":
-        if a["q"].get("kind") == "station_name_length":
-            return [{"value": "same", "label": "Same length"}, {"value": "longer", "label": "No, longer"},
-                    {"value": "shorter", "label": "No, shorter"}]
-        return [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}]
-    if cat == "tentacles":
-        snap = game.snap
-        layer = a["q"]["layer"]
-        idxs = snap.within_reach(layer, snap.pt(*a["pos"]), a["q"]["reach"])
-        opts = [{"value": str(i), "label": snap.pois[layer][i]["name"]} for i in idxs]
-        if not idxs:
-            # a hider within reach has nothing to name: the question is void (Snapshot.answer agrees)
-            opts.append({"value": "null", "label": "Nothing in reach of the seekers"})
-        return opts + [{"value": "out", "label": "Out of reach"}]
-    if cat == "photo":
-        return [{"value": "photo", "label": "Photo sent"}, {"value": "cannot", "label": "I cannot answer"}]
-    return []
+    snap = game.snap
+    return [{"value": v, "label": lab} for v, lab in snap.outcomes(a["q"], snap.pt(*a["pos"]), a["extra"])]
 
 
 def round_clock(game: Game, r: Round, now: float) -> dict:
@@ -193,7 +168,7 @@ def view_for(game: Game, pid: str | None, now: float, god: bool = False) -> dict
             rv["regions"] = {k: game.region(r, k) for k in r.carves}
         elif my_team in r.matchups:
             m = r.matchups[my_team]
-            vis_teams = r.seekers if s["answer_visibility"] == "broadcast" else [my_team]
+            vis_teams = game.seeker_audience(my_team)
             rv["asks"] = [_ask_view(game, r, a, False) for a in r.asks.values() if a["team"] in vis_teams]
             rv["curses"] = [c for c in r.curses.values() if c["target"] == my_team]
             rv["regions"] = {m.carve_key: game.region(r, m.carve_key)}

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, apiReq } from "./api";
+import { api, apiReq, pollJob } from "./api";
 import MapView, { loadBasemap } from "./MapView";
 import { Icon } from "./icons";
-import { forTravelMode, mapQuery } from "./util";
+import { forTravelMode, mapQuery, toggleKey } from "./util";
 
 // Card maker: turn a US brand, a kind of place, or your own file into matching / measuring /
 // tentacles question cards. Places are fetched once, merged across sources, frozen beside the map.
@@ -46,7 +46,7 @@ export default function CardMaker({ view, isHost, set, toast }: any) {
     const t = setTimeout(() => api(`/api/places/brands?q=${encodeURIComponent(q)}`).then((r) => setBrands(r.brands)).catch(() => {}), 180);
     return () => clearTimeout(t);
   }, [q]);
-  useEffect(() => () => clearInterval(poll.current), []);
+  useEffect(() => () => poll.current?.(), []);
   useEffect(() => {   // sensible default sources for what was picked
     if (mode === "brand") setSrcs(atpOk ? ["atp", "osm"] : ["osm"]);
     if (mode === "category") setSrcs(["osm"]);
@@ -55,7 +55,7 @@ export default function CardMaker({ view, isHost, set, toast }: any) {
   }, [mode, atpOk]);
 
   const inPlay: string[] = view.settings.custom_layers ?? layers.map((l) => l.key);
-  const toggleInPlay = (k: string) => set({ custom_layers: inPlay.includes(k) ? inPlay.filter((x) => x !== k) : [...inPlay, k] });
+  const toggleInPlay = (k: string) => set({ custom_layers: toggleKey(inPlay, k) });
 
   function specFor(item: any) {
     if (mode === "brand") return item && { type: "brand", wikidata: item.wikidata, name: item.name, tags: item.tags };
@@ -68,12 +68,10 @@ export default function CardMaker({ view, isHost, set, toast }: any) {
   }
   function waitJob(key: string) {
     return new Promise<any>((resolve) => {
-      const t = setInterval(async () => {
-        try {
-          const s2 = await api(`/api/maps/${mapId}/layers/jobs/${key}`);
-          setJob(s2);
-          if (s2.state !== "running") { clearInterval(t); resolve(s2); }
-        } catch (e) { clearInterval(t); resolve({ state: "error", error: String(e) }); }
+      poll.current?.();
+      poll.current = pollJob(`/api/maps/${mapId}/layers/jobs/${key}`, (status) => {
+        setJob(status);
+        if (status.state !== "running") resolve(status);
       }, 900);
     });
   }

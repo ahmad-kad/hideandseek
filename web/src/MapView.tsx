@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import maplibregl, { GeoJSONSource, Map as MLMap, Marker } from "maplibre-gl";
 import { api } from "./api";
-import { bearingDeg, cutLine, destination } from "./util";
+import { bearingDeg, cutLine, destination, fmtDist, haversine } from "./util";
 import { densityColor } from "./weatherLayer";
 import { baseLayers, densityLayers, DENSITY_LAYERS, INFRA_LINE_KINDS, NO_HOVER, OVERLAY_OPACITY, PAPER, SEA, stationLabelLayer, weatherLayer } from "./mapLayers";
 import { poiBadgeSvg, poiIconKey, poiLabel, registerPoiIcons } from "./poiIcons";
@@ -100,11 +100,7 @@ function boxPoly(a: number[], b: number[]) {
   const [w, e] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], [s, n] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
   return { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] };
 }
-export function distM(a: number[], b: number[]) {
-  const R = 6371000, r = Math.PI / 180;
-  const s = Math.sin(((b[1] - a[1]) * r) / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(((b[0] - a[0]) * r) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(s));
-}
+export const distM = haversine;
 function pathLen(pts: number[][]) { let t = 0; for (let i = 1; i < pts.length; i++) t += distM(pts[i - 1], pts[i]); return t; }
 function bboxOf(geom: any): [[number, number], [number, number]] | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -401,7 +397,7 @@ function MapView(p: MapProps) {
       const now = performance.now();
       if (elevReq.current.busy || now - elevReq.current.t < 400) return;
       elevReq.current = { t: now, busy: true };
-      fetch(`/api/maps/${d.id}/elevation?lon=${e.lngLat.lng}&lat=${e.lngLat.lat}`).then((r) => r.ok ? r.json() : null)
+      api(`/api/maps/${d.id}/elevation?lon=${e.lngLat.lng}&lat=${e.lngLat.lat}`)
         .then((j) => setElevAt(j ? j.m : null)).catch(() => {}).finally(() => { elevReq.current.busy = false; });
     });
     m.on("mouseout", () => props.current.onHoverPos?.(null));
@@ -514,7 +510,7 @@ function MapView(p: MapProps) {
           setHoverTip(names || null);
           outlineDistricts(m, under);
           if (cur.layers.elevation && cur.mapData.summary?.elevation)
-            fetch(`/api/maps/${cur.mapData.id}/elevation?lon=${ll[0]}&lat=${ll[1]}`).then((r) => r.ok ? r.json() : null)
+            api(`/api/maps/${cur.mapData.id}/elevation?lon=${ll[0]}&lat=${ll[1]}`)
               .then((j) => setElevAt(j ? j.m : null)).catch(() => {});
           cur.onBackground?.();
         }
@@ -881,7 +877,7 @@ function MapView(p: MapProps) {
     }
   }, [ready, JSON.stringify(p.markers)]);
 
-  const fmt = (m: number) => p.units === "us" ? (m < 320 ? `${Math.round(m / 0.3048)} ft` : `${(m / 1609.344).toFixed(2)} mi`) : (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
+  const fmt = (m: number) => fmtDist(m, p.units);
   const drawing = ["line", "area", "measure"].includes(p.tool || "");
   const drawTool = drawing || p.tool === "circle" || p.tool === "free";
   const touch = typeof window !== "undefined" && matchMedia("(pointer: coarse)").matches;

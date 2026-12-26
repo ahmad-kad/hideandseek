@@ -497,11 +497,14 @@ class Game(RoundsMixin, PositionsMixin, QuestionsMixin, PowerupsMixin, CursesMix
     def _lock_matchups(self, r: Round, lock_key: str) -> list[Matchup]:
         return [m for m in r.matchups.values() if m.lock_key == lock_key]
 
-    def _ask_vis(self, a: dict):
-        r = self.round
+    def seeker_audience(self, team: str) -> list[str]:
+        """Seeker teams allowed to see `team`'s asks, map, and trail."""
         if self.settings["answer_visibility"] == "broadcast":
-            return ["hider", *r.seekers]
-        return ["hider", a["team"]]
+            return list(self.round.seekers)
+        return [team]
+
+    def _ask_vis(self, a: dict):
+        return ["hider", *self.seeker_audience(a["team"])]
 
     def _global_pause(self, r: Round) -> str | None:
         for p in r.global_pauses:

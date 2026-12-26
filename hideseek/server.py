@@ -91,6 +91,11 @@ from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 app.add_middleware(GZipMiddleware, minimum_size=2000)   # real maps are ~4 MB of JSON, ~1 MB zipped
 
 
+@app.exception_handler(GameError)
+async def game_error(_request: Request, exc: GameError):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
 class CreateBody(BaseModel):
     name: str = "Hide X Hunt"
     host_name: str
@@ -206,6 +211,49 @@ def _admin_port() -> int | None:
     return port
 
 
+def load_map_or_404(map_id: str):
+    try:
+        return load_map(map_id)
+    except KeyError:
+        raise HTTPException(404, "No such map")
+
+
+def require_map(map_id: str) -> None:
+    if not geo.map_exists(map_id):
+        raise HTTPException(404, "No such map")
+
+
+def seat(key: str, token: str, view_as: str | None = None):
+    """The lobby and the player this request acts as. A sandbox host may look through another seat."""
+    lobby = hub.find(key)
+    pid = hub.auth(lobby, token)
+    game = lobby.game
+    if view_as and game.sandbox and pid == game.host_id and view_as in game.players:
+        pid = view_as
+    return lobby, pid
+
+
+def start_job(jobs: dict, key: str, work, extra: dict | None = None) -> dict:
+    """Run `work(status)` once. A second caller while it runs gets the same status object."""
+    current = jobs.get(key)
+    if current and current.get("state") == "running":
+        return current
+    status = {"state": "running", "log": [], **(extra or {})}
+    jobs[key] = status
+
+    def job():
+        try:
+            work(status)
+            if status.get("state") == "running":
+                status["state"] = "done"
+        except Exception as e:  # noqa: BLE001
+            status["state"] = "error"
+            status["error"] = str(e)
+
+    threading.Thread(target=job, daemon=True).start()
+    return status
+
+
 def require_host(request: Request) -> None:
     """Allow map changes from this computer, or from a caller that knows HIDESEEK_ADMIN."""
     if _peer_ip(request) in _HOSTS and not _via_tunnel(request):
@@ -262,23 +310,13 @@ def api_build_map(preset: str, request: Request):
     require_host(request)
     if preset not in PRESETS:
         raise HTTPException(404, "Unknown map preset")
-    st = BUILD_STATUS.get(preset)
-    if st and st.get("state") == "running":
-        return st
-    BUILD_STATUS[preset] = {"state": "running", "log": []}
 
-    def job():
-        stt = BUILD_STATUS[preset]
-        try:
-            osm_build(PRESETS[preset], log=lambda m: stt["log"].append(m))
-            geo._CACHE.pop(preset, None)
-            stt["state"] = "done"
-        except Exception as e:  # noqa: BLE001
-            stt["state"] = "error"
-            stt["error"] = str(e)
+    def work(status):
+        osm_build(PRESETS[preset], log=lambda m: status["log"].append(m))
+        geo.reload_map(preset)
+        _ELEV_PNG.pop(preset, None)
 
-    threading.Thread(target=job, daemon=True).start()
-    return BUILD_STATUS[preset]
+    return start_job(BUILD_STATUS, preset, work)
 
 
 @app.get("/api/maps/build/{preset}")
@@ -288,10 +326,7 @@ def api_build_status(preset: str):
 
 @app.get("/api/maps/{map_id}")
 def api_map(map_id: str, request: Request, modes: str | None = None):
-    try:
-        snap = load_map(map_id)
-    except KeyError:
-        raise HTTPException(404, "No such map")
+    snap = load_map_or_404(map_id)
     want = frozenset(m.strip() for m in modes.split(",") if m.strip()) if modes else None
     return packed_json(request, snap, ("payload", want), lambda: snap.client_payload(want))
 
@@ -299,10 +334,7 @@ def api_map(map_id: str, request: Request, modes: str | None = None):
 @app.get("/api/maps/{map_id}/admin/{key}")
 def api_admin_layer(map_id: str, key: str, request: Request):
     """One boundary set, simplified for the map. The full polygons stay on the server."""
-    try:
-        snap = load_map(map_id)
-    except KeyError:
-        raise HTTPException(404, "No such map")
+    snap = load_map_or_404(map_id)
     if key not in snap.admin:
         raise HTTPException(404, "No such boundary set")
     return packed_json(request, snap, ("admin", key), lambda: {"key": key, "regions": snap.admin_display(key)})
@@ -311,10 +343,7 @@ def api_admin_layer(map_id: str, key: str, request: Request):
 @app.get("/api/maps/{map_id}/places")
 def api_map_places(map_id: str, request: Request):
     """Place points only, so a new card layer does not re-send the whole map."""
-    try:
-        snap = load_map(map_id)
-    except KeyError:
-        raise HTTPException(404, "No such map")
+    snap = load_map_or_404(map_id)
     return packed_json(request, snap, ("places",), lambda: {"pois": snap.raw.get("pois", {}), "poi_meta": snap.poi_meta})
 
 
@@ -324,6 +353,7 @@ _ELEV_PNG: dict = {}
 @app.get("/api/maps/{map_id}/elevation.png")
 def api_elevation_png(map_id: str):
     """Colour-banded elevation with hillshade, for the map overlay (bounds are in the map payload)."""
+    require_map(map_id)
     grid = geo.elevation_for(map_id)
     if grid is None:
         raise HTTPException(404, "This map has no elevation data")
@@ -334,6 +364,7 @@ def api_elevation_png(map_id: str):
 
 @app.get("/api/maps/{map_id}/elevation")
 def api_elevation_at(map_id: str, lon: float, lat: float):
+    require_map(map_id)
     grid = geo.elevation_for(map_id)
     if grid is None:
         raise HTTPException(404, "This map has no elevation data")
@@ -343,10 +374,7 @@ def api_elevation_at(map_id: str, lon: float, lat: float):
 @app.get("/api/maps/{map_id}/weather")
 async def api_weather(map_id: str):
     """The live weather grid the next weather question would freeze, for the gradient layer."""
-    try:
-        snap = load_map(map_id)
-    except KeyError as e:
-        raise HTTPException(404, str(e)) from e
+    snap = load_map_or_404(map_id)
     try:
         grid = await asyncio.to_thread(weather.CACHE.grid, snap.id, snap.weather_bounds())
     except weather.WeatherError as e:
@@ -358,6 +386,7 @@ async def api_weather(map_id: str):
 @app.get("/api/maps/{map_id}/density")
 def api_density(map_id: str):
     """Per-tract population density (people/km²) for the density choropleth layer."""
+    require_map(map_id)
     pop = geo.population_for(map_id)
     if not pop:
         raise HTTPException(404, "This map has no population density data")
@@ -381,10 +410,10 @@ def _date(s: str | None) -> dt.date:
 
 @app.get("/api/maps/{map_id}/transit")
 def api_transit(map_id: str):
+    snap = load_map_or_404(map_id)
     db = _transit_db(map_id)
     if db is None:
         return {"available": False}
-    snap = load_map(map_id)
     out = gtfs_mod.summary(db)
     out["available"] = True
     out["stations"] = [{"id": st["id"], "name": st["name"], "modes": st.get("modes", []), "lines": st.get("lines", [])}
@@ -394,6 +423,7 @@ def api_transit(map_id: str):
 
 @app.get("/api/maps/{map_id}/departures")
 def api_departures(map_id: str, station: str, date: str | None = None, at: str | None = None, limit: int = 40):
+    require_map(map_id)
     db = _transit_db(map_id)
     if db is None:
         raise HTTPException(404, "This map has no timetables")
@@ -403,6 +433,7 @@ def api_departures(map_id: str, station: str, date: str | None = None, at: str |
 
 @app.get("/api/maps/{map_id}/routes/{route_id}")
 def api_route(map_id: str, route_id: str, date: str | None = None):
+    require_map(map_id)
     db = _transit_db(map_id)
     if db is None:
         raise HTTPException(404, "This map has no timetables")
@@ -418,11 +449,10 @@ class BoundaryBody(BaseModel):
 
 @app.post("/api/maps/{map_id}/boundaries")
 def api_add_boundaries(map_id: str, body: BoundaryBody, request: Request):
-    require_host(request)
     """Add a boundary set (e.g. city council districts) from a GeoJSON FeatureCollection of polygons."""
+    require_host(request)
     from shapely.geometry import mapping as _mapping, shape as _shape
-    if not geo.map_exists(map_id):
-        raise HTTPException(404, "No such map")
+    require_map(map_id)
     key = "".join(ch for ch in body.key.lower() if ch.isalnum() or ch == "_")[:32] or "custom"
     raw = geo.read_map(map_id)
     snap = load_map(map_id)
@@ -447,8 +477,7 @@ def api_add_boundaries(map_id: str, body: BoundaryBody, request: Request):
         raise HTTPException(400, "Need at least two polygons inside the map")
     raw.setdefault("admin", {})[key] = regs
     raw.setdefault("admin_meta", {})[key] = {"label": body.label[:40], "source": "uploaded", "color": "#3d5a80"}
-    geo.write_map(map_id, raw)
-    geo._CACHE.pop(map_id, None)
+    geo.persist_map(map_id, raw)
     return {"key": key, "regions": len(regs)}
 
 
@@ -530,10 +559,8 @@ def _layer_summary(layer: dict) -> dict:
 
 @app.get("/api/maps/{map_id}/layers")
 def api_layers(map_id: str):
-    if not geo.map_exists(map_id):
-        raise HTTPException(404, "No such map")
+    snap = load_map_or_404(map_id)
     ov = poi_store.load_overlay(map_id)
-    snap = load_map(map_id)
     builtin = {k: len(v) for k, v in snap.pois.items() if k not in ov["layers"]}
     return {"layers": [_layer_summary(l) for l in ov["layers"].values()], "builtin": builtin,
             "atp_available": bool(ATP_ZIP and Path(ATP_ZIP).exists())}
@@ -541,10 +568,9 @@ def api_layers(map_id: str):
 
 @app.post("/api/maps/{map_id}/layers")
 def api_add_layer(map_id: str, body: LayerBody, request: Request):
-    require_host(request)
     """Start fetching a place layer (runs in the background; poll the job)."""
-    if not geo.map_exists(map_id):
-        raise HTTPException(404, "No such map")
+    require_host(request)
+    require_map(map_id)
     spec = body.spec
     if spec.get("type") == "category" and spec.get("preset") not in poi_catalog.CATEGORIES:
         raise HTTPException(400, "Unknown category")
@@ -552,20 +578,13 @@ def api_add_layer(map_id: str, body: LayerBody, request: Request):
         raise HTTPException(400, "A brand needs its Wikidata id")
     fetchers = _fetchers(body)
     job_id = f"{map_id}:{poi_catalog.layer_key(spec)}"
-    if LAYER_JOBS.get(job_id, {}).get("state") == "running":
-        return LAYER_JOBS[job_id] | {"id": job_id}
-    st = LAYER_JOBS[job_id] = {"state": "running", "log": [], "id": job_id}
 
-    def job():
-        try:
-            layer = poi_pipeline.build_layer(load_map(map_id), spec, fetchers, log=st["log"].append)
-            poi_store.save_layer(map_id, layer)
-            st.update(state="done", key=layer["key"])
-        except Exception as e:  # noqa: BLE001
-            st.update(state="error", error=str(e))
+    def work(status):
+        layer = poi_pipeline.build_layer(load_map(map_id), spec, fetchers, log=status["log"].append)
+        poi_store.save_layer(map_id, layer)
+        status["key"] = layer["key"]
 
-    threading.Thread(target=job, daemon=True).start()
-    return st
+    return start_job(LAYER_JOBS, job_id, work, {"id": job_id})
 
 
 @app.get("/api/maps/{map_id}/layers/jobs/{job_key}")
@@ -589,8 +608,7 @@ def api_patch_layer(map_id: str, key: str, body: LayerPatch, request: Request):
     except KeyError:
         raise HTTPException(404, "No such layer")
     if "questions" in changes:       # a new tentacles reach changes how useful it is
-        layer["quality"] = poi_pipeline.rate_layer(load_map(map_id), layer, 402.336)
-        poi_store.save_layer(map_id, layer)
+        layer = poi_store.update_layer(map_id, key, {"quality": poi_pipeline.rate_layer(load_map(map_id), layer, 402.336)})
     return _layer_summary(poi_store.load_overlay(map_id)["layers"][key])
 
 
@@ -625,13 +643,10 @@ def api_join(key: str, body: JoinBody, request: Request):
 
 @app.post("/api/lobbies/{key}/clock")
 async def api_clock(key: str, body: SpeedBody):
-    lobby = hub.find(key)
-    pid = hub.auth(lobby, body.token)
+    lobby, pid = seat(key, body.token)
     if pid != lobby.game.host_id or not lobby.game.sandbox:
         raise HTTPException(403, "Sandbox host only")
     if body.speed is not None:
-        if not 0.1 <= body.speed <= 600:
-            raise HTTPException(400, "Speed 0.1–600")
         lobby.set_speed(body.speed)
     if body.jump_minutes:
         lobby.clock.jump(60 * body.jump_minutes)
@@ -652,11 +667,8 @@ async def _with_weather(lobby, cmd: dict) -> dict:
 
 @app.post("/api/lobbies/{key}/preview")
 def api_preview(key: str, body: PreviewBody, request: Request):
-    lobby = hub.find(key)
-    pid = hub.auth(lobby, body.token)
+    lobby, pid = seat(key, body.token, body.view_as)
     g = lobby.game
-    if body.view_as and g.sandbox and pid == g.host_id and body.view_as in g.players:
-        pid = body.view_as
     try:
         extra = {k: v for k, v in (body.extra or {}).items() if k != "weather"}
         if body.qid.startswith("weather."):
@@ -676,11 +688,8 @@ class AdviseBody(BaseModel):
 @app.post("/api/lobbies/{key}/advise")
 def api_advise(key: str, body: AdviseBody, request: Request):
     """Best questions to ask from `pos`, ranked by expected information. Seekers' own map only."""
-    lobby = hub.find(key)
-    pid = hub.auth(lobby, body.token)
+    lobby, pid = seat(key, body.token, body.view_as)
     g = lobby.game
-    if body.view_as and g.sandbox and pid == g.host_id and body.view_as in g.players:
-        pid = body.view_as
     try:
         # the full ranking (every question) lets the menu mark each tile without one call per tile
         return result_json(request, g.advise(pid, body.pos, limit=max(1, min(body.limit, ADVISE_MAX_ROWS))))
@@ -698,11 +707,8 @@ class ThermoAimBody(BaseModel):
 @app.post("/api/lobbies/{key}/thermo_aims")
 def api_thermo_aims(key: str, body: ThermoAimBody, request: Request):
     """Thermometer ends worth travelling to from `start`, each with the split it would give."""
-    lobby = hub.find(key)
-    pid = hub.auth(lobby, body.token)
+    lobby, pid = seat(key, body.token, body.view_as)
     g = lobby.game
-    if body.view_as and g.sandbox and pid == g.host_id and body.view_as in g.players:
-        pid = body.view_as
     try:
         return result_json(request, g.thermo_aims(pid, body.qid, body.start))
     except (GameError, ValueError) as e:
@@ -718,11 +724,8 @@ class TrailsBody(BaseModel):
 def api_trails(key: str, body: TrailsBody):
     """This round's routes the caller may see, with distance and time. Polled, not pushed:
     a route is too big to resend with every state update."""
-    lobby = hub.find(key)
-    pid = hub.auth(lobby, body.token)
+    lobby, pid = seat(key, body.token, body.view_as)
     g = lobby.game
-    if body.view_as and g.sandbox and pid == g.host_id and body.view_as in g.players:
-        pid = body.view_as
     with g.lock:
         return g.trails_for(pid, lobby.clock.now())
 
@@ -791,8 +794,7 @@ async def ws_endpoint(ws: WebSocket, key: str):
         return
     g = lobby.game
     sandbox_host = g.sandbox and pid == g.host_id
-    view_as = hello.get("view_as")
-    acting = view_as if (sandbox_host and view_as in g.players) else pid
+    _, acting = seat(key, str(hello.get("token") or ""), hello.get("view_as"))
     lobby.sockets[ws] = {"pid": pid, "view_as": acting, "god": bool(hello.get("god")) and sandbox_host,
                          "visible": bool(hello.get("visible", True)), "version": None}
     await hub.push(lobby, force=True)

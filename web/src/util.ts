@@ -55,6 +55,14 @@ export function fmtDist(m: number, units: string) {
 export function mapQuery(travelMode: string) {
   return travelMode === "transit_bus" ? "" : "?modes=train,light_rail,subway";
 }
+export function isHost(view: { host?: string; real_pid?: string; me?: { id?: string } }) {
+  return view.real_pid === view.host || view.me?.id === view.host;
+}
+
+export function toggleKey(keys: string[], key: string) {
+  return keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+}
+
 export function forTravelMode(d: any, travelMode: string) {
   if (!d || travelMode === "transit_bus") return d;
   return { ...d, hash: `${d.hash}:rail`, lines: d.lines.filter((l: any) => l.mode !== "bus"),

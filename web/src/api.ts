@@ -13,20 +13,43 @@ export function forgetSession(lobby: string) {
   try { const all = loadSessions(); delete all[lobby]; localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* ignore */ }
 }
 
-export async function api(path: string, body?: unknown) {
-  const res = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+export async function api(path: string, body?: unknown, method?: string) {
+  const verb = method || (body === undefined ? "GET" : "POST");
+  const res = await fetch(path, verb === "GET" ? undefined : {
+    method: verb, headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
   return data;
 }
 
-export async function apiReq(method: "PATCH" | "DELETE", path: string, body?: unknown) {
-  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-  return data;
+export function apiReq(method: "PATCH" | "DELETE", path: string, body?: unknown) {
+  return api(path, body, method);
+}
+
+/** Lobby REST calls carry the seat token, and the sandbox seat the host is looking through. */
+export function apiLobby(session: Session, view: { id: string; me?: { id?: string } }, path: string, extra: Record<string, unknown> = {}) {
+  return api(`/api/lobbies/${view.id}/${path}`, { token: session.token, view_as: view.me?.id, ...extra });
+}
+
+/** Poll a background job until it leaves `running`. The returned function stops the poll. */
+export function pollJob(path: string, onTick: (status: any) => void, ms: number) {
+  let stop = false;
+  let timer = 0;
+  const tick = async () => {
+    if (stop) return;
+    try {
+      const status = await api(path);
+      if (stop) return;
+      onTick(status);
+      if (status.state === "running") timer = window.setTimeout(tick, ms);
+    } catch (e) {
+      if (!stop) onTick({ state: "error", error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  void tick();
+  return () => { stop = true; window.clearTimeout(timer); };
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };

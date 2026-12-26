@@ -32,7 +32,7 @@ export default function App() {
   if (!game.view) return <Waiting text={game.connected ? "Loading timetable…" : "Connecting to the station…"} />;
   return (
     <Suspense fallback={<Waiting text="Unfolding the map…" />}>
-      {game.view.phase === "lobby" ? <Lobby game={game} session={session} /> : <Game game={game} session={session} />}
+      {game.view.phase === "lobby" ? <Lobby game={game} /> : <Game game={game} session={session} />}
     </Suspense>
   );
 }

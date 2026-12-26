@@ -92,6 +92,8 @@ class Lobby:
         with g.lock:                             # joins arrive on worker threads and share `seq`
             v0, n0 = g.version, len(g.log)
             g.handle(pid, cmd, now)              # raises GameError before anything is logged
+            if cmd.get("type") == "set_speed":
+                self.clock.set_speed(g.clock_speed)
             self.seq += 1
             old = self.quiet.note(g, pid, cmd, v0, n0, self.seq)
             self.store.append(g.id, self.seq, now, pid, cmd, replaces=old)
@@ -107,7 +109,6 @@ class Lobby:
     def set_speed(self, speed: float):
         """Sandbox clock speed. Logged because it stretches answer windows: a replay that missed it
         would time questions out at other moments and drift away from the game that was played."""
-        self.clock.set_speed(speed)
         self.execute(self.game.host_id, {"type": "set_speed", "speed": speed})
 
     def join(self, name: str) -> tuple[str, str]:

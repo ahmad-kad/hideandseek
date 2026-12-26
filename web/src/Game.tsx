@@ -1,13 +1,14 @@
 import { CSSProperties, lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Session, api, useGameNow } from "./api";
+import { Session, api, apiLobby, useGameNow } from "./api";
 import { LineBadge, ShowBoard, useToast } from "./common";
 import MapView, { Basemap, Tool, loadBasemap, saveBasemap } from "./MapView";
 import { AppMark, Icon } from "./icons";
 import { useAlerts } from "./alerts";
 import { Heading, Role, initialScreen, screenReducer } from "./screen";
-import { clockTime, dur, fmtDist, haversine, mapQuery, teamOf } from "./util";
-import { DENSITY_RAMP_CSS, WeatherGrid, densityShare, fmtWeather, gradientUrl, rampCss, valueAt, valueRange } from "./weatherLayer";
-import { setHoverPos, setHoverTract, useHover } from "./game/hoverStore";
+import { clockTime, dur, fmtDist, forTravelMode, haversine, mapQuery, teamOf } from "./util";
+import { WeatherGrid, gradientUrl } from "./weatherLayer";
+import { setHoverPos, setHoverTract } from "./game/hoverStore";
+import { DensityLegend, WeatherLegend } from "./game/legends";
 import { GameMenu, LocateMenu, DevMenu, LayerMenu } from "./game/menus";
 import { AskPanel } from "./game/AskPanel";
 import { AnswerPanel } from "./game/AnswerPanel";
@@ -16,7 +17,7 @@ import { useLogStamps } from "./game/moments";
 import { StampLayer, useStamps } from "./fx";
 import { TeamPanel, DrawPanel, CursesPanel, Journal } from "./game/panels";
 import { Leaderboard, RoundIntro } from "./game/boards";
-import { NARROW_PX, boxAround, guideOf, rangeMetres } from "./game/shared";
+import { NARROW_PX, boxAround, geomSpan, guideOf, rangeMetres, splitSides } from "./game/shared";
 
 const Corkboard = lazy(() => import("./Corkboard"));
 const Timetables = lazy(() => import("./Timetables"));
@@ -24,30 +25,6 @@ const Timetables = lazy(() => import("./Timetables"));
 const NO_NOTES: any[] = [];
 const LOW_SHEET_PX = 130;      // a lowered phone sheet (head + peek row); its measured height lags a frame
 const OPEN_SHEET_SHARE = 0.6;  // an open phone sheet is 60dvh (styles.css), before it has been measured
-const LIVE_VALUES = new Set(["hit", "hotter", "closer", "yes", "same"]);
-const MISS_VALUES = new Set(["miss", "colder", "further", "no"]);
-
-function splitSides(outcomes: any[], answer?: string) {
-  if (!outcomes?.length) return { live: null, miss: null, missLive: null, liveLabel: "", missLabel: "" };
-  const live = (answer && outcomes.find((o) => o.value === answer))
-    || outcomes.find((o) => LIVE_VALUES.has(o.value)) || outcomes[0];
-  const miss = outcomes.find((o) => o !== live && (answer ? true : MISS_VALUES.has(o.value)))
-    || outcomes.find((o) => o !== live) || null;
-  // The struck-out side spans every zone in play, not just what is still live.
-  return { live: live?.geojson || null, miss: miss?.cut || miss?.geojson || null, missLive: miss?.geojson || null,
-           liveLabel: live?.label || "", missLabel: miss?.label || "" };
-}
-
-function geomSpan(geom: any) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const walk = (c: any) => {
-    if (!c) return;
-    if (typeof c[0] === "number") { minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]); minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]); }
-    else if (Array.isArray(c)) c.forEach(walk);
-  };
-  walk(geom?.coordinates);
-  return isFinite(minX) ? Math.max(maxX - minX, maxY - minY) : Infinity;
-}
 
 export default function Game({ game, session }: { game: any; session: Session }) {
   const { view, recvAt, send, viewAs } = game;
@@ -94,14 +71,9 @@ export default function Game({ game, session }: { game: any; session: Session })
 
   useEffect(() => {
     api(`/api/maps/${view.settings.map_id}${mapQuery(view.settings.travel_mode)}`).then((d) => {
-      if (view.settings.travel_mode !== "transit_bus") {
-        // bus routes and bus-only stops are only part of the game in rail + bus mode
-        d = { ...d, lines: d.lines.filter((l: any) => l.mode !== "bus"),
-              stations: d.stations.filter((s: any) => !(s.modes || []).every((m: string) => m === "bus")) };
-      }
-      setMapData(d);
+      setMapData(forTravelMode(d, view.settings.travel_mode));
     }).catch(toast.error);
-  }, [view.settings.map_id]);
+  }, [view.settings.map_id, view.settings.travel_mode]);
   useEffect(() => {
     if (!layers.weather) return;
     const load = () => api(`/api/maps/${view.settings.map_id}/weather`).then(setWxGrid).catch((e) => { toast.error(e); setLayers((l) => ({ ...l, weather: false })); });
@@ -267,7 +239,7 @@ export default function Game({ game, session }: { game: any; session: Session })
     const seq = ++previewSeq.current;
     try {
       const { answer, ...rest } = extra || {};
-      const res = await api(`/api/lobbies/${view.id}/preview`, { token: session.token, view_as: view.me?.id, qid, pos, extra: rest });
+      const res = await apiLobby(session, view, "preview", { qid, pos, extra: rest });
       if (seq !== previewSeq.current) return;     // a later preview (another tile, a hover) won
       const sides = splitSides(res.outcomes, answer);
       setPreview({ ...res, ...sides, sel: 0, point: pos, start: rest.start || null, askId: rest.before_ask || null, answered: !!answer });
@@ -311,7 +283,7 @@ export default function Game({ game, session }: { game: any; session: Session })
   useEffect(() => {
     if (!layers.trails || !r) { setTrailData(null); return; }
     let live = true;
-    const load = () => { if (!document.hidden) api(`/api/lobbies/${view.id}/trails`, { token: session.token, view_as: view.me?.id })
+    const load = () => { if (!document.hidden) apiLobby(session, view, "trails")
       .then((d) => { if (live) setTrailData(d); }).catch(() => {}); };
     load();
     const t = window.setInterval(load, TRAIL_REFRESH_MS);
@@ -320,8 +292,8 @@ export default function Game({ game, session }: { game: any; session: Session })
   const trails = useMemo(() => trailData && trailData.round === r?.idx
     ? Object.entries(trailData.teams).map(([team, x]) => ({ team, color: teamOf(view, team)?.color || "#1e2a3a", path: x.path }))
     : null, [trailData, r?.idx]);
-  const advise = (pos: number[], limit = 5) => api(`/api/lobbies/${view.id}/advise`, { token: session.token, view_as: view.me?.id, pos, limit });
-  const thermoAims = (qid: string, start: number[]) => api(`/api/lobbies/${view.id}/thermo_aims`, { token: session.token, view_as: view.me?.id, qid, start });
+  const advise = (pos: number[], limit = 5) => apiLobby(session, view, "advise", { pos, limit });
+  const thermoAims = (qid: string, start: number[]) => apiLobby(session, view, "thermo_aims", { qid, start });
 
   // ---------- rail
   // What you act on this turn comes first; reference panels sit below the divider.
@@ -538,79 +510,8 @@ export default function Game({ game, session }: { game: any; session: Session })
   );
 }
 
-/** Ramp ticks drop the AQI category words; the readout below still carries them. */
-const tickLabel = (metric: string, v: number, units: string) => fmtWeather(metric, v, units).replace(/ \(.*\)$/, "");
-
-function RampBar({ background, share, ticks }: { background: string; share: number | null; ticks: string[] }) {
-  return (
-    <div className="wx-scale">
-      <div className="wx-ramp" style={{ background }} aria-hidden="true">
-        {share !== null && <span className="wx-caret" style={{ left: `${Math.min(Math.max(share, 0), 1) * 100}%` }} />}
-      </div>
-      <div className="wx-ticks small">{ticks.map((t, i) => <span key={i}>{t}</span>)}</div>
-    </div>
-  );
-}
-
-function WeatherLegend({ grid, metric, setMetric, units, onClose }: { grid: WeatherGrid; metric: string; setMetric: (m: string) => void; units: string; onClose: () => void }) {
-  const hoverPos = useHover((h) => h.pos);
-  const chipRow = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // On phones the chips scroll sideways; keep the picked metric in view.
-    // The legend can mount hidden behind a drawer, so re-run once the row has a size.
-    const row = chipRow.current;
-    if (!row) return;
-    const reveal = () => {
-      const on = row.querySelector<HTMLElement>(".chip.on");
-      if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - row.offsetLeft - 8;
-    };
-    reveal();
-    const watch = new ResizeObserver(reveal);
-    watch.observe(row);
-    return () => watch.disconnect();
-  }, [metric]);
-  const vals = grid.values[metric];
-  const [lo, hi] = vals ? valueRange(vals) : [0, 0];
-  const m = grid.metrics[metric];
-  const at = hoverPos ? valueAt(grid, metric, hoverPos[0], hoverPos[1]) : null;
-  const flat = lo === hi;
-  return (
-    <div className="wx-legend" role="group" aria-label="Weather gradient">
-      <div className="row"><b className="grow">{metric === "aqi" ? "Air quality (US AQI)" : "Live weather"}</b><button className="icon-btn" onClick={onClose} aria-label="Hide weather">{Icon.close}</button></div>
-      <div className="btn-grid wx-metrics" ref={chipRow}>{Object.entries(grid.metrics).map(([k, x]) => (
-        <button key={k} className={`chip ${k === metric ? "on" : ""}`} onClick={() => setMetric(k)}>{x.label}</button>))}</div>
-      {vals && <>
-        <RampBar background={rampCss(metric)} share={at !== null && !flat ? (at - lo) / (hi - lo) : null}
-                 ticks={[lo, (lo + hi) / 2, hi].map((v) => tickLabel(metric, v, units))} />
-        <div className="row small"><span className="grow muted">{m?.less}</span><span className="muted">{m?.more}</span></div>
-        <div className="wx-readout small">{at !== null ? <><b>Here:</b> {fmtWeather(metric, at, units)}</> : <span className="muted">{POINT_VERB} the map for a reading</span>}</div>
-        <div className="small muted wx-note">{flat ? "Flat right now: every spot reads the same, so this question splits nothing." : "Contour lines mark equal bands. Ask where bands pack closest to cut the most."} Reading {grid.t} UTC.</div>
-      </>}
-    </div>
-  );
-}
-
-function DensityLegend({ data, onClose }: { data: Record<string, number>; onClose: () => void }) {
-  const at = useHover((h) => h.tract);
-  const [hi, mid] = useMemo(() => {
-    const vals = Object.values(data).sort((a, b) => a - b);
-    return [vals[vals.length - 1] ?? 0, vals[Math.floor(vals.length / 2)] ?? 0];
-  }, [data]);
-  const fmt = (v: number) => Math.round(v).toLocaleString();
-  return (
-    <div className="wx-legend" role="group" aria-label="Population density">
-      <div className="row"><b className="grow">Population density</b><button className="icon-btn" onClick={onClose} aria-label="Hide density">{Icon.close}</button></div>
-      <RampBar background={DENSITY_RAMP_CSS} share={at ? densityShare(at.value, hi) : null}
-               ticks={["0", `${fmt(mid)} median`, `${fmt(hi)} /km²`]} />
-      <div className="wx-readout small">{at ? <><b>{at.name}:</b> {fmt(at.value)} people/km²</> : <span className="muted">{POINT_VERB} a tract for its density</span>}</div>
-      <div className="small muted wx-note">2020 Census tracts, log scale. Same data as Measuring, Crowded.</div>
-    </div>
-  );
-}
-
 const OVERLAY_KEYS = ["times", "results", "cork"] as const;
 const WEATHER_REFRESH_MS = 10 * 60_000;
-const POINT_VERB = typeof matchMedia !== "undefined" && matchMedia("(hover: none)").matches ? "Tap" : "Hover";
 const REGROUP_ARRIVED_M = 150;    // GPS noise; inside this the losers have reached the hider
 const DRAW_WATCH_MS = 10_000;
 const TRAIL_REFRESH_MS = 15_000;

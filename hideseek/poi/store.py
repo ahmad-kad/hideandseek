@@ -47,6 +47,14 @@ def layer_hash(layer: dict) -> str:
     return hashlib.sha256(body.encode()).hexdigest()[:12]
 
 
+def _write_overlay(map_id: str, ov: dict) -> None:
+    """Replace the overlay in one step, so a crash cannot leave a truncated layers file."""
+    path = overlay_path(map_id)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ov, separators=(",", ":")))
+    tmp.replace(path)
+
+
 def save_layer(map_id: str, layer: dict) -> None:
     from ..geo import reload_map
     with _LOCK:
@@ -54,9 +62,7 @@ def save_layer(map_id: str, layer: dict) -> None:
         layer = copy.deepcopy(layer)
         layer["hash"] = layer_hash(layer)
         ov["layers"][layer["key"]] = layer
-        tmp = overlay_path(map_id).with_suffix(".tmp")
-        tmp.write_text(json.dumps(ov, separators=(",", ":")))
-        tmp.replace(overlay_path(map_id))
+        _write_overlay(map_id, ov)
     reload_map(map_id)
 
 
@@ -66,7 +72,7 @@ def delete_layer(map_id: str, key: str) -> bool:
         ov = load_overlay(map_id)
         if ov["layers"].pop(key, None) is None:
             return False
-        overlay_path(map_id).write_text(json.dumps(ov, separators=(",", ":")))
+        _write_overlay(map_id, ov)
     reload_map(map_id)
     return True
 
@@ -74,7 +80,7 @@ def delete_layer(map_id: str, key: str) -> bool:
 def update_layer(map_id: str, key: str, changes: dict) -> dict:
     """Change a layer's question setup or wording (not its places)."""
     from ..geo import reload_map
-    allowed = {"questions", "label", "singular", "plural"}
+    allowed = {"questions", "label", "singular", "plural", "quality"}
     with _LOCK:
         ov = load_overlay(map_id)
         layer = ov["layers"].get(key)
@@ -83,6 +89,6 @@ def update_layer(map_id: str, key: str, changes: dict) -> dict:
         for k, v in changes.items():
             if k in allowed:
                 layer[k] = v
-        overlay_path(map_id).write_text(json.dumps(ov, separators=(",", ":")))
+        _write_overlay(map_id, ov)
     reload_map(map_id)
     return layer

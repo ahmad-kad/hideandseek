@@ -54,3 +54,14 @@ def test_only_the_sandbox_host_can_change_speed():
         assert "host" in str(e).lower()
     else:
         raise AssertionError("a guest changed the clock speed")
+
+
+def test_clock_speed_stays_inside_the_sandbox_range():
+    g = Game("abcdef12", "t", "Host", sandbox=True, seed=1)
+    try:
+        g.handle(g.host_id, {"type": "set_speed", "speed": 10000}, 0)
+    except Exception as e:  # noqa: BLE001
+        assert "0.1" in str(e)
+    else:
+        raise AssertionError("an out-of-range clock speed was accepted")
+    assert g.clock_speed == 1.0
