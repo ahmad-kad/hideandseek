@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Game state: the sqlite command log (lobbies, players, tokens)
+hideseek.db
+hideseek.db-*
+.docker-data/
+
+# Map builds: Silicon Valley is built on each machine; rebuilds keep the old snapshot as .bak
+hideseek/maps/silicon_valley.*
+hideseek/maps/*.bak
+# unpacked from the shipped .gtfs.sqlite.xz on first use
+hideseek/maps/*.gtfs.sqlite
+hideseek/maps/*.tmp
+
+# Web: dependencies and dev caches (web/dist stays tracked so the server runs without Node)
+web/node_modules/
+desktop/node_modules/
+web/.vite/
+*.tsbuildinfo
+
+# Generated media (playtest recordings)
+output/
+
+# Local snapshots of earlier web sources; the live tree is web/src
+backups/
+
+# The sharing tool, downloaded on first use
+.tools/
+
+# Signing keys
+*.pem
+
+# Secrets and local config (Discord webhooks, API mirrors, the Web Push signing key)
+.env
+.env.*
+.vapid.pem
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.cursor/
+*.swp

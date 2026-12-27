@@ -1,0 +1,29 @@
+{
+  "show_rules": {
+    "name": "Show rules, San José",
+    "description": "Trains and light rail, one shared hunt, medium deck. The closest to the TV format.",
+    "settings": {"map_id": "san_jose", "preset": "coalition", "size": "medium", "travel_mode": "transit"}
+  },
+  "car_day": {
+    "name": "Car day, San José",
+    "description": "Hide anywhere you can drive to. Seeker teams race with a deck each.",
+    "settings": {"map_id": "san_jose", "preset": "three_hunts", "size": "medium", "travel_mode": "car"}
+  },
+  "caltrain_run": {
+    "name": "Caltrain run",
+    "description": "San Francisco to Gilroy by train, with a long hiding period.",
+    "settings": {"map_id": "caltrain", "preset": "coalition", "size": "large", "travel_mode": "transit"}
+  },
+  "short_walk": {
+    "name": "Short walk, two teams",
+    "description": "One hider team, one seeker team, on foot. 20 minutes to hide, done in an afternoon.",
+    "settings": {"map_id": "san_jose", "preset": "coalition", "size": "small", "teams": 2, "travel_mode": "foot",
+                 "hiding_period_min": 20, "cap_minutes": 90}
+  },
+  "practice": {
+    "name": "Practice, Testville",
+    "description": "A small made-up city that works offline. Add bots and learn the screens.",
+    "settings": {"map_id": "testville", "preset": "coalition", "size": "small", "travel_mode": "transit",
+                 "hiding_period_min": 10, "advisor": true, "weather_questions": false}
+  }
+}

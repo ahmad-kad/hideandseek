@@ -1,0 +1,51 @@
+name: First run
+
+# What a newcomer does: double-click the launcher on a clean computer, practise, and share a link.
+on:
+  push:
+    paths: ["Start on *", start.py, requirements-docker.txt, hideseek/hosting.py, hideseek/__main__.py, .github/workflows/first-run.yml]
+  workflow_dispatch:
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, start: 'cmd //c "Start on Windows.bat"' }
+          - { os: macos-latest, start: '"./Start on Mac.command"' }
+          - { os: ubuntu-latest, start: python3 start.py }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Start it, practise, and share
+        env:
+          START: ${{ matrix.start }}
+        run: |
+          set -x
+          python -m http.server 8000 >/dev/null 2>&1 &        # another program already has the usual port
+          sleep 2
+          eval "$START" > run.txt 2>&1 < /dev/null &
+          app=http://127.0.0.1:8001
+          for i in $(seq 1 240); do curl -sf $app/api/health && break; sleep 2; done
+          curl -sf $app/api/health | grep -q '"lobbies"' || { cat run.txt; exit 1; }
+          code=$(curl -sf $app/api/lobbies -H 'content-type: application/json' -d '{"host_name":"Ana"}' | sed 's/.*"code":"\([A-Z0-9]*\)".*/\1/')
+          curl -sf $app/api/lobbies -H 'content-type: application/json' -d '{"host_name":"Pat","guided":true}' | grep -q token
+          curl -sf -X POST $app/api/share
+          for i in $(seq 1 60); do curl -sf $app/api/share | grep -qE '"(on|failed)"' && break; sleep 2; done
+          curl -sf $app/api/share | grep -q '"on"' || { curl -s $app/api/share; cat run.txt; exit 1; }
+          url=$(curl -sf $app/api/invite-links | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | head -1)
+          curl -sf --retry 8 --retry-all-errors --retry-delay 3 "$url/api/lobbies/$code/join" -H 'content-type: application/json' -d '{"name":"Friend"}' | grep -q token
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/api/share")" = 403      # a guest can't touch the host's controls
+          curl -sf -X DELETE $app/api/share | grep -q '"off"'
+          echo "A friend joined through $url"
+      - name: What the player saw
+        if: always()
+        run: cat run.txt

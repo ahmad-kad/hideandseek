@@ -1,0 +1,3 @@
+# Launchers must reach each system with its own line endings, also in a downloaded ZIP
+*.bat -text
+*.command -text

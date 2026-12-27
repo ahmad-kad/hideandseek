@@ -1,0 +1,8 @@
+target-version = "py311"
+line-length = 130
+
+[lint]
+# pyflakes + pycodestyle errors. Allowed on purpose: `l` as the usual loop name for lines/lobbies,
+# small named lambdas, late imports in build scripts, and `a; b` in compact test setup.
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E741", "E731", "E402", "E702"]

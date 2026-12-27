@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:                             # every branch, so a commit is already checked when it reaches main
+    branches-ignore: ["dependabot/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true          # a newer push makes the running check moot
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt ruff
+      - name: Lint
+        run: ruff check hideseek tools tests
+      - name: Fast tests
+        run: pytest -q -p no:cacheprovider --ignore=tests/test_san_jose.py --ignore=tests/test_real_map.py
+      - name: Real-map tests (carving soundness on San Jose and Caltrain)
+        run: pytest -q -p no:cacheprovider tests/test_san_jose.py tests/test_real_map.py
+      - name: Server smoke test
+        env:
+          HIDESEEK_DB: ${{ runner.temp }}/ci.db
+          PORT: "8765"
+        run: |
+          python -m hideseek &
+          for i in $(seq 1 60); do curl -sf localhost:8765/api/health && break; sleep 1; done
+          curl -sf localhost:8765/api/health | grep -q '"ok":true'
+          curl -sf localhost:8765/api/maps | grep -q san_jose
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Type-check and build
+        run: npm run build
+      - name: Built app is committed
+        run: |
+          git diff --exit-code --stat -- dist || {
+            echo "web/dist is stale: run 'cd web && npm run build' and commit it"
+            exit 1
+          }
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the sandbox
+        run: |
+          mkdir -p .docker-data
+          docker compose up --build -d
+          for i in $(seq 1 90); do curl -sf localhost:8000/api/health && break; sleep 2; done
+          curl -sf localhost:8000/api/health | grep -q '"ok":true'
+          curl -sf localhost:8000/api/maps | grep -q san_jose
+      - name: Guests cannot edit maps, the host port can
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/api/maps/build/not-a-preset)" = "403"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8001/api/maps/build/not-a-preset)" = "404"
+      - name: Container logs
+        if: failure()
+        run: docker compose logs

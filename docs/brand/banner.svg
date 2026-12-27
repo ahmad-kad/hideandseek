@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="560" viewBox="0 0 1600 560">
+  <title>Hide X Hunt</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#26374b"/><stop offset=".7" stop-color="#141e2b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".18" cy=".2" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="tack" cx=".35" cy=".3" r=".7"><stop offset="0" stop-color="#8fb1e8"/><stop offset=".6" stop-color="#2c4f8f"/><stop offset="1" stop-color="#1b315a"/></radialGradient>
+    <filter id="grain"><feTurbulence baseFrequency=".9" numOctaves="2" result="n"/><feColorMatrix in="n" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .05 0"/></filter>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000" flood-opacity=".55"/></filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".4"/></filter>
+  </defs>
+
+  <rect width="1600" height="560" fill="url(#bg)"/>
+  <rect width="1600" height="560" fill="url(#glow)"/>
+  <rect width="1600" height="560" filter="url(#grain)"/>
+  <g>
+    <rect width="400" height="8" fill="#b02e4a"/><rect x="400" width="400" height="8" fill="#1f6f8f"/><rect x="800" width="400" height="8" fill="#4a9cc4"/><rect x="1200" width="400" height="8" fill="#8fcbe8"/>
+    <rect y="552" width="400" height="8" fill="#b02e4a"/><rect x="400" y="552" width="400" height="8" fill="#1f6f8f"/><rect x="800" y="552" width="400" height="8" fill="#4a9cc4"/><rect x="1200" y="552" width="400" height="8" fill="#8fcbe8"/>
+  </g>
+
+  <image href="../images/logo.svg" x="92" y="104" width="136" height="136" filter="url(#soft)"/>
+  <text x="252" y="196" font-family="Outfit" font-weight="800" font-size="106" fill="#eef3f8" letter-spacing="-2">HIDE<tspan fill="#d93855" dx="14" dy="-4" font-size="96">×</tspan><tspan dx="14" dy="4">HUNT</tspan></text>
+  <text x="258" y="238" font-family="Barlow Condensed" font-weight="700" font-size="32" fill="#8fcbe8" letter-spacing="17">FAN COMPANION</text>
+  <text font-family="Barlow" font-weight="600" font-size="30" fill="#fff" fill-opacity=".9">
+    <tspan x="96" y="318">A transit hide-and-seek game for your city. Ask</tspan>
+    <tspan x="96" y="358">questions, carve the map, play cards, find the hider.</tspan>
+  </text>
+  <text x="96" y="430" font-family="Barlow Condensed" font-weight="700" font-size="19" fill="#fff" fill-opacity=".8" letter-spacing="2.4">LIVE MAP <tspan fill="#e2aa45">·</tspan> QUESTION CARVING <tspan fill="#e2aa45">·</tspan> CARDS AND CURSES <tspan fill="#e2aa45">·</tspan> BOTS FOR SOLO PLAY</text>
+
+  <g transform="rotate(3 1160 250)" filter="url(#lift)">
+    <rect x="900" y="56" width="520" height="388" fill="#fcf6ea"/>
+    <image href="map-art.svg" x="912" y="68" width="496" height="364"/>
+    <circle cx="1160" cy="58" r="9" fill="url(#tack)"/>
+  </g>
+
+  <g transform="translate(60 0) rotate(-5 905 405)" filter="url(#lift)">
+    <rect x="820" y="322" width="172" height="166" fill="#f3d3b4"/>
+    <circle cx="844" cy="346" r="11" fill="#c9652a"/>
+    <text x="844" y="350.5" text-anchor="middle" font-family="Outfit" font-weight="800" font-size="12" fill="#fff">3</text>
+    <text x="862" y="351" font-family="Barlow Condensed" font-weight="700" font-size="13" fill="#2f2119" fill-opacity=".75" letter-spacing="1.3">RADAR · 1 MI</text>
+    <text font-family="Caveat" font-weight="600" font-size="27" fill="#2f2119"><tspan x="834" y="388">Are you within</tspan><tspan x="834" y="414">1 mi of me?</tspan></text>
+    <text x="834" y="468" font-family="Permanent Marker" font-size="22" fill="#2f2119">MISS</text>
+  </g>
+
+  <g transform="rotate(8 1458 196)" filter="url(#lift)">
+    <rect x="1383" y="91" width="150" height="210" rx="10" fill="#fff"/>
+    <g transform="translate(1426 118)" fill="none" stroke="#3b2a20" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 4 56 18v28L32 60 8 46V18z"/><rect x="23" y="18" width="18" height="26" rx="3"/><path d="M18 48 46 16"/>
+    </g>
+    <text x="1458" y="230" text-anchor="middle" font-family="Outfit" font-weight="800" font-size="22" fill="#3b2a20">VETO</text>
+    <text x="1458" y="250" text-anchor="middle" font-family="Outfit" font-weight="700" font-size="12" fill="#3b2a20" letter-spacing=".6">QUESTION</text>
+  </g>
+
+  <g transform="rotate(-6 1305 395)" filter="url(#lift)">
+    <rect x="1230" y="290" width="150" height="210" rx="10" fill="#fff"/>
+    <g transform="translate(1273 317)">
+      <g fill="none" stroke="#3b2a20" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M32 4 56 18v28L32 60 8 46V18z"/><circle cx="32" cy="32" r="15"/></g>
+      <path d="M32 32V17a15 15 0 0 1 15 15z" fill="#3b2a20"/>
+      <circle cx="10" cy="52" r="11" fill="#3b2a20"/>
+      <text x="10" y="56.5" text-anchor="middle" font-family="Outfit" font-weight="800" font-size="13" fill="#fff">10</text>
+    </g>
+    <text text-anchor="middle" font-family="Outfit" font-weight="800" font-size="20" fill="#3b2a20"><tspan x="1305" y="425">10 MINUTE</tspan><tspan x="1305" y="448">BONUS</tspan></text>
+    <rect x="1230" y="490" width="150" height="10" fill="#6b7f35"/>
+  </g>
+</svg>

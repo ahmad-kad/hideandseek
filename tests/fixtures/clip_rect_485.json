@@ -1,0 +1,11 @@
+{
+ "source": "soak seed 485 (san_jose three_hunts transit small): the one part of a 979-part constraint that broke clip_by_rect",
+ "box": [
+  -15617,
+  1174,
+  95,
+  13437
+ ],
+ "geom_wkb": "0103000000010000000400000017D74BC9A20596C0F2199675047BCA4016D74BC9A20596C0F2199675047BCA4047A0942397D99EC078F668E06CE2C94017D74BC9A20596C0F2199675047BCA40",
+ "error": "IllegalArgumentException: Invalid number of points in LinearRing found 3 - must be 0 or >= 4"
+}
